@@ -1,3 +1,4 @@
 description = 'Java Swing Tips'
 
 // Per-project configuration lives in settings.gradle (gradle.lifecycle.beforeProject).
+// プロジェクト個別の設定は settings.gradle の gradle.lifecycle.beforeProject に置く。

@@ -4,6 +4,7 @@ def examplesDir = file('examples')
 
 // Select target examples with -Pexample=Foo,Bar (equivalent to Ant's -Dbasedir=examples/Foo).
 // Without it, every example directory is included.
+// -Pexample=Foo,Bar で対象を絞る(Ant の -Dbasedir=examples/Foo 相当)。未指定なら全サンプル。
 def selected = (providers.gradleProperty('example').getOrNull() ?: '')
     .split(',')*.trim().findAll { it }
 def projectDirs = selected
@@ -17,6 +18,8 @@ projectDirs.each { d ->
 
 // Shared configuration. beforeProject is applied lazily per project, so it stays
 // compatible with configuration-on-demand and isolated projects (allprojects {} is not).
+// 共有設定。beforeProject はプロジェクト単位で遅延適用されるため
+// configuration-on-demand や isolated projects と両立する(allprojects {} は両立しない)。
 def withQuality = providers.gradleProperty('quality').present
 def internalPackages = ['com.sun.java.swing.plaf.windows', 'sun.awt.shell', 'sun.swing']
 
@@ -28,7 +31,12 @@ gradle.lifecycle.beforeProject { p ->
   p.apply plugin: 'application'
 
   p.version = '1.0.0'
-  p.java.toolchain.languageVersion = JavaLanguageVersion.of(21)
+  // Compile for Java 21 with the running JDK instead of requiring a JDK 21 toolchain.
+  // options.release cannot be used because javac rejects --add-exports of system modules with --release.
+  // JDK 21 の toolchain を要求せず、実行中の JDK で Java 21 向けにコンパイルする。
+  // javac は --release と system module の --add-exports の併用を拒否するため options.release は使わない。
+  p.java.sourceCompatibility = JavaVersion.VERSION_21
+  p.java.targetCompatibility = JavaVersion.VERSION_21
 
   p.sourceSets.main {
     java {
@@ -54,12 +62,12 @@ gradle.lifecycle.beforeProject { p ->
   p.tasks.withType(JavaCompile).configureEach {
     options.encoding = 'UTF-8'
     options.compilerArgs += internalPackages
-        .collect { "--add-exports=java.desktop/$it=ALL-UNNAMED" } + ['-Xlint:unchecked']
+        .collect { "--add-exports=java.desktop/$it=ALL-UNNAMED" } + ['-Xlint:unchecked', '-Xlint:-options']
   }
 
   p.tasks.withType(JavaExec).configureEach {
-    jvmArgs (internalPackages + ['javax.swing', 'javax.swing.plaf.basic'])
-        .collect { "--add-opens=java.desktop/$it=ALL-UNNAMED" }
+    jvmArgs((internalPackages + ['javax.swing', 'javax.swing.plaf.basic'])
+        .collect { "--add-opens=java.desktop/$it=ALL-UNNAMED" })
   }
 
   p.tasks.named('jar') {
@@ -72,8 +80,10 @@ gradle.lifecycle.beforeProject { p ->
   }
 
   // Checkstyle/PMD are opt-in: they add tasks and dependency resolution to every project.
+  // Checkstyle/PMD は -Pquality 指定時のみ。全プロジェクトにタスクと依存解決が増えるため。
   if (withQuality) {
     // Checkstyle/PMD tool jars come from Maven Central; the normal build path needs no remote repository.
+    // Checkstyle/PMD のツール jar は Maven Central から取得する。通常のビルド経路はリモートリポジトリ不要。
     p.repositories { mavenCentral() }
     p.apply from: "${p.rootDir}/checkstyle.gradle"
     p.apply from: "${p.rootDir}/pmd.gradle"
