@@ -17,13 +17,13 @@ public final class MainPanel extends JPanel {
   private MainPanel() {
     super(new BorderLayout());
     JTabbedPane tabs = new JTabbedPane();
-    tabs.addTab("JTable", makeTablePanel());
-    tabs.addTab("JTree", makeTreePanel());
+    tabs.addTab("JTable", createTablePanel());
+    tabs.addTab("JTree", createTreePanel());
     add(tabs);
     setPreferredSize(new Dimension(320, 240));
   }
 
-  private static JPanel makeTablePanel() {
+  private static JPanel createTablePanel() {
     JPanel p = new JPanel(new GridLayout(2, 1));
     p.add(new JScrollPane(initTable(new JTable(5, 5))));
     p.add(new JScrollPane(initTable(new PopupLocationTable(5, 5))));
@@ -38,7 +38,7 @@ public final class MainPanel extends JPanel {
     return table;
   }
 
-  private static JPanel makeTreePanel() {
+  private static JPanel createTreePanel() {
     JPanel p = new JPanel(new GridLayout(2, 1));
     p.add(new JScrollPane(initTree(new JTree())));
     p.add(new JScrollPane(initTree(new PopupLocationTree())));
@@ -104,8 +104,10 @@ class PopupLocationTable extends JTable {
   }
 
   private Point getKeyPopupLocation(Rectangle r) {
-    double px = getCellSelectionEnabled() ? r.getMaxX() : getBounds().getCenterX();
-    return new Point((int) px, (int) r.getMaxY());
+    // getBounds() is in the parent (JViewport) coordinates and its x is negative
+    // when scrolled horizontally, so use the width to get the center in table coordinates
+    int px = getCellSelectionEnabled() ? r.x + r.width : getWidth() / 2;
+    return new Point(px, r.y + r.height);
   }
 
   private Rectangle getLeadSelectionCellRect() {
@@ -168,6 +170,6 @@ class PopupLocationTree extends JTree {
   }
 
   private Point getKeyPopupLocation(Rectangle r) {
-    return new Point((int) r.getMinX(), (int) r.getMaxY());
+    return new Point(r.x, r.y + r.height);
   }
 }
