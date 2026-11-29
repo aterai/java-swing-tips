@@ -47,10 +47,10 @@ public final class MainPanel extends JPanel {
     tabs.addTab("Tab: 1", new JScrollPane(new JTextArea("1")));
     tabs.addTab("Tab: 2", new JScrollPane(new JTextArea("2")));
     tabs.addTab("Tab: 3", new JScrollPane(new JTextArea("3")));
-    tabs.setComponentPopupMenu(makeTabPopupMenu());
+    tabs.setComponentPopupMenu(createTabPopupMenu());
   }
 
-  private static JPopupMenu makeTabPopupMenu() {
+  private static JPopupMenu createTabPopupMenu() {
     JPopupMenu popup = new JPopupMenu();
     popup.add("New tab").addActionListener(e -> {
       JTabbedPane tabs = (JTabbedPane) popup.getInvoker();
@@ -62,7 +62,11 @@ public final class MainPanel extends JPanel {
     JMenuItem close = popup.add("Close");
     close.addActionListener(e -> {
       JTabbedPane tabs = (JTabbedPane) popup.getInvoker();
-      tabs.remove(tabs.getSelectedIndex());
+      int index = tabs.getSelectedIndex();
+      // getSelectedIndex() returns -1 when there are no tabs
+      if (index >= 0) {
+        tabs.removeTabAt(index);
+      }
     });
     JMenuItem closeAll = popup.add("Close all");
     closeAll.addActionListener(e -> {
@@ -76,11 +80,15 @@ public final class MainPanel extends JPanel {
 
   private static void closeAllButActiveTab(JPopupMenu popup) {
     JTabbedPane tabs = (JTabbedPane) popup.getInvoker();
-    int idx = tabs.getSelectedIndex();
-    String title = tabs.getTitleAt(idx);
-    Component cmp = tabs.getComponentAt(idx);
-    tabs.removeAll();
-    tabs.addTab(title, cmp);
+    int selected = tabs.getSelectedIndex();
+    // Remove the other tabs in reverse order instead of removeAll() and addTab(...),
+    // so that the active tab keeps its tab component, icon, tooltip, etc.
+    // Nothing is removed when there are no tabs (selected == -1 is skipped safely).
+    for (int i = tabs.getTabCount() - 1; i >= 0 && selected >= 0; i--) {
+      if (i != selected) {
+        tabs.removeTabAt(i);
+      }
+    }
   }
 
   public static void main(String[] args) {
