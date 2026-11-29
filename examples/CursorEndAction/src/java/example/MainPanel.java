@@ -41,7 +41,7 @@ public final class MainPanel extends JPanel {
     JTextArea textArea = new JTextArea(HELP + TEXT);
     textArea.setLineWrap(true);
     textArea.setWrapStyleWord(true);
-    getActionMap(textArea).put("cursor-end", new CursorEndAction());
+    textArea.getActionMap().put("cursor-end", new CursorEndAction());
     InputMap im = textArea.getInputMap(WHEN_FOCUSED);
     im.put(KeyStroke.getKeyStroke("ctrl E"), "cursor-end");
     im.put(KeyStroke.getKeyStroke("ctrl P"), "caret-end-paragraph");
@@ -55,10 +55,6 @@ public final class MainPanel extends JPanel {
     add(new JScrollPane(textArea));
     add(check, BorderLayout.SOUTH);
     setPreferredSize(new Dimension(320, 240));
-  }
-
-  private static ActionMap getActionMap(JTextArea textArea) {
-    return textArea.getActionMap();
   }
 
   public static void main(String[] args) {
@@ -89,25 +85,22 @@ class CursorEndAction extends AbstractAction {
     if (src instanceof JTextComponent) {
       JTextComponent target = (JTextComponent) src;
       int offs = target.getCaretPosition();
-      int rowEndOffs = getRowEndOffsets(target, offs);
-      if (rowEndOffs == offs) {
+      int rowEnd;
+      try {
+        rowEnd = Utilities.getRowEnd(target, offs);
+      } catch (BadLocationException ex) {
+        UIManager.getLookAndFeel().provideErrorFeedback(target);
+        return;
+      }
+      if (rowEnd == offs) {
+        // Already at the end of the visual row: move to just before the newline
+        // that ends the paragraph (the last paragraph ends at length + 1).
         int length = target.getDocument().getLength();
         int end = Utilities.getParagraphElement(target, offs).getEndOffset();
         target.setCaretPosition(Math.min(length, end - 1));
       } else {
-        target.setCaretPosition(rowEndOffs);
+        target.setCaretPosition(rowEnd);
       }
     }
-  }
-
-  private static int getRowEndOffsets(JTextComponent target, int curOffs) {
-    int rowEndOffs = -1;
-    try {
-      rowEndOffs = Utilities.getRowEnd(target, curOffs);
-    } catch (BadLocationException ex) {
-      // Logger.getGlobal().severe(ex::getMessage);
-      UIManager.getLookAndFeel().provideErrorFeedback(target);
-    }
-    return rowEndOffs;
   }
 }
