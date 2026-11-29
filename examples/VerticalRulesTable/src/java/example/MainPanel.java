@@ -16,12 +16,12 @@ import javax.swing.table.TableModel;
 public final class MainPanel extends JPanel {
   private MainPanel() {
     super(new GridLayout(2, 1));
-    add(new JScrollPane(makeTable()));
-    add(new JLayer<>(new JScrollPane(makeTable()), new BorderPaintLayerUI()));
+    add(new JScrollPane(createTable()));
+    add(new JLayer<>(new JScrollPane(createTable()), new VerticalRulesLayerUI()));
     setPreferredSize(new Dimension(320, 240));
   }
 
-  private static TableModel makeModel() {
+  private static TableModel createModel() {
     String[] columnNames = {"A1", "B1", "A2", "B2"};
     Object[][] data = {
         {1, 33, 5, 7},
@@ -36,8 +36,8 @@ public final class MainPanel extends JPanel {
     };
   }
 
-  private static JTable makeTable() {
-    return new JTable(makeModel()) {
+  private static JTable createTable() {
+    return new JTable(createModel()) {
       @Override public void updateUI() {
         super.updateUI();
         setFillsViewportHeight(true);
@@ -80,31 +80,37 @@ public final class MainPanel extends JPanel {
   }
 }
 
-class BorderPaintLayerUI extends LayerUI<JScrollPane> {
+class VerticalRulesLayerUI extends LayerUI<JScrollPane> {
   @Override public void paint(Graphics g, JComponent c) {
     super.paint(g, c);
     if (c instanceof JLayer) {
       Component view = ((JLayer<?>) c).getView();
       if (view instanceof JScrollPane) {
-        JScrollPane scroll = (JScrollPane) view;
-        JViewport viewport = scroll.getViewport();
-        JTable table = (JTable) viewport.getView();
-        paintVerticalRules(g, table, scroll);
+        paintVerticalRules(g, (JScrollPane) view);
       }
     }
   }
 
-  private void paintVerticalRules(Graphics g, JTable table, JComponent parent) {
-    Graphics2D g2 = (Graphics2D) g.create();
-    g2.setPaint(UIManager.getColor("Table.gridColor"));
-    int columnCount = table.getModel().getColumnCount();
-    if (columnCount % 2 == 0) {
-      int center = columnCount / 2 - 1;
-      double x1 = table.getCellRect(0, center, false).getMaxX();
-      Rectangle r = SwingUtilities.calculateInnerArea(parent, null);
-      g2.draw(new Line2D.Double(x1, r.getY(), x1, r.getHeight()));
-      double x2 = x1 + 2d; // table.getCellRect(0, center + 1, false).getMinX() + 2d;
-      g2.draw(new Line2D.Double(x2, r.getY(), x2, r.getHeight()));
+  private static void paintVerticalRules(Graphics g, JScrollPane scroll) {
+    Component view = scroll.getViewport().getView();
+    if (!(view instanceof JTable)) {
+      return;
+    }
+    JTable table = (JTable) view;
+    // Use the view column count, as getCellRect(...) expects a view column index
+    int columnCount = table.getColumnCount();
+    if (columnCount > 0 && columnCount % 2 == 0) {
+      Graphics2D g2 = (Graphics2D) g.create();
+      g2.setPaint(UIManager.getColor("Table.gridColor"));
+      Rectangle cell = table.getCellRect(0, columnCount / 2 - 1, false);
+      // Convert from JTable coordinates to JScrollPane (= JLayer) coordinates,
+      // taking the JScrollPane border insets and horizontal scrolling into account
+      Point pt = SwingUtilities.convertPoint(table, cell.x + cell.width, 0, scroll);
+      Rectangle r = SwingUtilities.calculateInnerArea(scroll, null);
+      double x1 = pt.x;
+      g2.draw(new Line2D.Double(x1, r.getY(), x1, r.getMaxY()));
+      double x2 = x1 + 2d;
+      g2.draw(new Line2D.Double(x2, r.getY(), x2, r.getMaxY()));
       g2.dispose();
     }
   }
