@@ -18,12 +18,12 @@ import javax.swing.table.TableModel;
 public final class MainPanel extends JPanel {
   private MainPanel() {
     super(new GridLayout(2, 1));
-    add(new JScrollPane(new JTable(makeModel())));
-    add(new JScrollPane(new CheckBoxTable(makeModel())));
+    add(new JScrollPane(new JTable(createModel())));
+    add(new JScrollPane(new CheckBoxTable(createModel())));
     setPreferredSize(new Dimension(320, 240));
   }
 
-  private static TableModel makeModel() {
+  private static TableModel createModel() {
     String[] columnNames = {"String", "Integer", "CheckBox"};
     Object[][] data = {
         {"aaa", 12, false}, {"bbb", 5, false}, {"CCC", 92, false}, {"DDD", 0, false},
@@ -68,7 +68,7 @@ class CheckBoxTable extends JTable {
   }
 
   @Override public void updateUI() {
-    addMouseListener(handler);
+    removeMouseListener(handler);
     getSelectionModel().removeListSelectionListener(listener);
     super.updateUI();
     setSelectionModel(new CheckBoxListSelectionModel());
@@ -76,14 +76,25 @@ class CheckBoxTable extends JTable {
     addMouseListener(handler);
     listener = e -> {
       if (checkedIndex < 0) { // e.getValueIsAdjusting();
-        ListSelectionModel sm = (ListSelectionModel) e.getSource();
-        TableModel model = getModel();
-        for (int i = 0; i < getRowCount(); i++) {
-          model.setValueAt(sm.isSelectedIndex(i), i, CHECKBOX_COLUMN);
-        }
+        updateCheckBoxes((ListSelectionModel) e.getSource());
       }
     };
     getSelectionModel().addListSelectionListener(listener);
+  }
+
+  private void updateCheckBoxes(ListSelectionModel sm) {
+    TableModel model = getModel();
+    for (int i = 0; i < getRowCount(); i++) {
+      // The selection model uses view indices,
+      // the TableModel uses model indices
+      int modelRow = convertRowIndexToModel(i);
+      Boolean selected = sm.isSelectedIndex(i);
+      // Update only changed rows to avoid firing redundant TableModelEvents
+      Object value = model.getValueAt(modelRow, CHECKBOX_COLUMN);
+      if (!selected.equals(value)) {
+        model.setValueAt(selected, modelRow, CHECKBOX_COLUMN);
+      }
+    }
   }
 
   @Override public Component prepareEditor(TableCellEditor editor, int row, int column) {
@@ -127,8 +138,11 @@ class CheckBoxTable extends JTable {
     @Override public void mousePressed(MouseEvent e) {
       JTable table = (JTable) e.getComponent();
       Point pt = e.getPoint();
-      if (table.columnAtPoint(pt) == CHECKBOX_COLUMN) {
-        int row = table.rowAtPoint(pt);
+      int row = table.rowAtPoint(pt);
+      // Compare by model index so that the check still works
+      // after column reordering
+      int column = table.convertColumnIndexToModel(table.columnAtPoint(pt));
+      if (row >= 0 && column == CHECKBOX_COLUMN) {
         checkedIndex = row;
         ListSelectionModel sm = table.getSelectionModel();
         if (sm.isSelectedIndex(row)) {
