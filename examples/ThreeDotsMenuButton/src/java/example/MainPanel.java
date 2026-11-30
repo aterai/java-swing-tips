@@ -16,16 +16,17 @@ import javax.swing.plaf.LayerUI;
 public final class MainPanel extends JPanel {
   private MainPanel() {
     super(new BorderLayout());
-    ListModel<String> m = makeModel();
-    Component l = makeScrollPane(makeList(m));
-    Component r = new JLayer<>(makeScrollPane(makeList(m)), new RolloverLayerUI());
-    JSplitPane split = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, l, r);
+    ListModel<String> model = createModel();
+    Component left = createScrollPane(createList(model));
+    Component right = new JLayer<>(
+        createScrollPane(createList(model)), new RolloverLayerUI());
+    JSplitPane split = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, left, right);
     split.setResizeWeight(.5);
     add(split);
     setPreferredSize(new Dimension(320, 240));
   }
 
-  private static ListModel<String> makeModel() {
+  private static ListModel<String> createModel() {
     DefaultListModel<String> model = new DefaultListModel<>();
     for (int i = 0; i < 100; i++) {
       String indent = i % 10 == 0 ? "" : "    ";
@@ -35,22 +36,27 @@ public final class MainPanel extends JPanel {
     return model;
   }
 
-  private static <E> JList<E> makeList(ListModel<E> m) {
+  private static <E> JList<E> createList(ListModel<E> m) {
     JList<E> list = new JList<E>(m) {
       @Override public String getToolTipText(MouseEvent e) {
-        int idx = locationToIndex(e.getPoint());
-        E value = getModel().getElementAt(idx);
-        return value == null ? super.getToolTipText(e) : Objects.toString(value);
+        Point pt = e.getPoint();
+        int idx = locationToIndex(pt);
+        // locationToIndex(...) returns the nearest cell (or -1 if the list is empty),
+        // so make sure the mouse pointer is actually inside that cell
+        Rectangle r = getCellBounds(idx, idx);
+        return r != null && r.contains(pt)
+            ? Objects.toString(getModel().getElementAt(idx), null)
+            : super.getToolTipText(e);
       }
     };
     ListCellRenderer<? super E> renderer = list.getCellRenderer();
     list.setCellRenderer((lst, value, index, isSelected, cellHasFocus) ->
         renderer.getListCellRendererComponent(lst, value, index, isSelected, false));
-    list.setComponentPopupMenu(makePopupMenu());
+    list.setComponentPopupMenu(createPopupMenu());
     return list;
   }
 
-  private static JPopupMenu makePopupMenu() {
+  private static JPopupMenu createPopupMenu() {
     JPopupMenu popup = new JPopupMenu();
     popup.add("JMenuItem 1");
     popup.add("JMenuItem 2");
@@ -61,7 +67,7 @@ public final class MainPanel extends JPanel {
     return popup;
   }
 
-  private static JScrollPane makeScrollPane(JComponent c) {
+  private static JScrollPane createScrollPane(JComponent c) {
     return new JScrollPane(c) {
       @Override public void updateUI() {
         super.updateUI();
@@ -93,10 +99,11 @@ public final class MainPanel extends JPanel {
   }
 }
 
+@SuppressWarnings("PMD.TooManyMethods")
 class RolloverLayerUI extends LayerUI<JScrollPane> {
   private final JPanel renderer = new JPanel();
-  private int rolloverIdx = -1;
-  private final Point loc = new Point(-100, -100);
+  private int rolloverIndex = -1;
+  private final Point mousePoint = new Point(-100, -100);
   private final JButton button = new JButton(new ThreeDotsIcon()) {
     @Override public void updateUI() {
       super.updateUI();
@@ -131,8 +138,8 @@ class RolloverLayerUI extends LayerUI<JScrollPane> {
       JList<?> list = (JList<?>) c;
       int id = e.getID();
       if (id == MouseEvent.MOUSE_CLICKED && SwingUtilities.isLeftMouseButton(e)) {
-        showPopup(l.getView(), list, e.getPoint());
-      } else if (id == MouseEvent.MOUSE_EXITED && rolloverIdx >= 0) {
+        showPopup(list, e.getPoint());
+      } else if (id == MouseEvent.MOUSE_EXITED && rolloverIndex >= 0) {
         hideButton(list);
       }
     }
@@ -142,26 +149,22 @@ class RolloverLayerUI extends LayerUI<JScrollPane> {
     super.processMouseMotionEvent(e, l);
     Component c = e.getComponent();
     if (e.getID() == MouseEvent.MOUSE_MOVED && c instanceof JList) {
-      showButton(l.getView(), (JList<?>) c, e.getPoint());
+      showButton((JList<?>) c, e.getPoint());
     }
   }
 
   @Override public void paint(Graphics g, JComponent c) {
     super.paint(g, c);
     JList<?> list = getList(c);
-    if (list != null && rolloverIdx >= 0) {
-      JScrollPane scroll = (JScrollPane) ((JLayer<?>) c).getView();
+    Rectangle cellBounds = list == null ? null : getHighlightBounds(list);
+    if (cellBounds != null) {
       Graphics2D g2 = (Graphics2D) g.create();
-      Rectangle cellBounds = list.getCellBounds(rolloverIdx, rolloverIdx);
-      Component rc = getRendererComponent(list, rolloverIdx);
-      Dimension d = button.getPreferredSize();
-      cellBounds.width = scroll.getViewportBorderBounds().width - d.width;
-      boolean buttonRollover = !cellBounds.contains(loc);
-      button.getModel().setRollover(buttonRollover);
+      Component rc = getRendererComponent(list, rolloverIndex);
+      button.getModel().setRollover(!cellBounds.contains(mousePoint));
       Rectangle rect = SwingUtilities.convertRectangle(list, cellBounds, c);
       SwingUtilities.paintComponent(g2, rc, renderer, rect);
       rect.x += rect.width;
-      rect.width = d.width;
+      rect.width = button.getPreferredSize().width;
       g2.setPaint(rc.getBackground());
       g2.fill(rect);
       SwingUtilities.paintComponent(g2, button, renderer, rect);
@@ -169,33 +172,46 @@ class RolloverLayerUI extends LayerUI<JScrollPane> {
     }
   }
 
-  private void showPopup(JScrollPane scroll, JList<?> list, Point pt) {
-    Rectangle r = list.getCellBounds(rolloverIdx, rolloverIdx);
-    Dimension d = button.getPreferredSize();
-    r.width = scroll.getViewportBorderBounds().width - d.width;
+  // Returns the bounds of the highlighted cell excluding the button area,
+  // or null if no cell is highlighted
+  private Rectangle getHighlightBounds(JList<?> list) {
+    Rectangle r = list.getCellBounds(rolloverIndex, rolloverIndex);
+    if (r != null) {
+      // The JList always tracks the viewport width (HORIZONTAL_SCROLLBAR_NEVER)
+      r.width = list.getWidth() - button.getPreferredSize().width;
+    }
+    return r;
+  }
+
+  private void showPopup(JList<?> list, Point pt) {
+    Rectangle r = getHighlightBounds(list);
     JPopupMenu popup = list.getComponentPopupMenu();
-    if (popup != null && !r.contains(pt)) {
+    // r is null if the mouse was clicked before any cell was highlighted
+    if (r != null && popup != null && !r.contains(pt)) {
       popup.show(list, pt.x, pt.y);
     }
   }
 
   private void hideButton(JList<?> list) {
-    list.repaint(list.getCellBounds(rolloverIdx, rolloverIdx));
-    rolloverIdx = -1;
-    loc.setLocation(-100, -100);
+    Rectangle r = list.getCellBounds(rolloverIndex, rolloverIndex);
+    if (r != null) {
+      list.repaint(r);
+    }
+    rolloverIndex = -1;
+    mousePoint.setLocation(-100, -100);
   }
 
-  private void showButton(JScrollPane scroll, JList<?> list, Point pt) {
-    loc.setLocation(pt);
-    int prev = rolloverIdx;
-    rolloverIdx = list.locationToIndex(pt);
+  private void showButton(JList<?> list, Point pt) {
+    mousePoint.setLocation(pt);
+    int prev = rolloverIndex;
+    rolloverIndex = list.locationToIndex(pt);
     // #30 ThreeDotsMenuButton: If you scroll too fast, multiple layers will be displayed
-    if (rolloverIdx >= 0) {
-      Rectangle r = list.getCellBounds(rolloverIdx, rolloverIdx);
-      r.width = scroll.getViewportBorderBounds().width;
+    Rectangle r = list.getCellBounds(rolloverIndex, rolloverIndex);
+    if (r != null) {
+      r.width = list.getWidth();
       r.grow(0, r.height);
-      Rectangle rr = prev >= 0 ? r.union(list.getCellBounds(prev, prev)) : r;
-      list.repaint(rr);
+      Rectangle prevBounds = list.getCellBounds(prev, prev);
+      list.repaint(prevBounds == null ? r : r.union(prevBounds));
     }
   }
 
@@ -216,7 +232,8 @@ class RolloverLayerUI extends LayerUI<JScrollPane> {
     ListCellRenderer<? super E> r = list.getCellRenderer();
     boolean isSelected = list.isSelectedIndex(idx);
     boolean cellHasFocus = list.getSelectionModel().getLeadSelectionIndex() == idx;
-    Component c = r.getListCellRendererComponent(list, value, idx, isSelected, cellHasFocus);
+    Component c = r.getListCellRendererComponent(
+        list, value, idx, isSelected, cellHasFocus);
     if (!isSelected) {
       c.setBackground(Color.GRAY);
       c.setForeground(Color.WHITE);
@@ -230,7 +247,8 @@ class ThreeDotsIcon implements Icon {
     if (c instanceof JButton) {
       JButton button = (JButton) c;
       Graphics2D g2 = (Graphics2D) g.create();
-      g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+      g2.setRenderingHint(
+          RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
       Rectangle r = SwingUtilities.calculateInnerArea(button, null);
       boolean rollover = button.getModel().isRollover();
       if (rollover) {
@@ -240,12 +258,14 @@ class ThreeDotsIcon implements Icon {
       g2.translate(x, y);
       g2.setPaint(rollover ? Color.WHITE : Color.LIGHT_GRAY);
       int count = 3;
-      int diff = 4;
-      int firstColumn = (r.width - count * diff) / 2;
-      int firstRow = getIconHeight() / 2;
+      int dotSize = 2;
+      int gap = 4;
+      // center the dots within the icon area
+      int firstColumn = (getIconWidth() - (count - 1) * gap - dotSize) / 2;
+      int firstRow = (getIconHeight() - dotSize) / 2;
       for (int i = 0; i < count; i++) {
-        int column = firstColumn + i * diff;
-        g2.fillRect(column, firstRow, 2, 2);
+        int column = firstColumn + i * gap;
+        g2.fillRect(column, firstRow, dotSize, dotSize);
       }
       g2.dispose();
     }
