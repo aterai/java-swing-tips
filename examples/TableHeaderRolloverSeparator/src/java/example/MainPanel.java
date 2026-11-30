@@ -5,6 +5,7 @@
 package example;
 
 import java.awt.*;
+import java.awt.event.InputEvent;
 import java.awt.event.MouseEvent;
 import java.awt.geom.Line2D;
 import java.util.logging.Logger;
@@ -18,7 +19,10 @@ import javax.swing.table.TableModel;
 public final class MainPanel extends JPanel {
   private MainPanel() {
     super(new GridLayout(2, 1, 5, 5));
-    JTable table = new JTable(makeModel());
+    JScrollPane scroll0 = new JScrollPane(new JTable(createModel()));
+    add(new JLayer<>(scroll0, new TableHeaderRolloverLayerUI()));
+
+    JTable table = new JTable(createModel());
     table.setShowGrid(false);
     table.setFillsViewportHeight(true);
     table.setBorder(BorderFactory.createMatteBorder(0, 1, 1, 1, Color.GRAY));
@@ -29,25 +33,22 @@ public final class MainPanel extends JPanel {
     header.setBackground(table.getBackground());
     header.setBorder(BorderFactory.createMatteBorder(1, 1, 1, 1, Color.GRAY));
 
-    JScrollPane scroll = new JScrollPane(table);
-    scroll.setBorder(BorderFactory.createEmptyBorder());
-    scroll.setViewportBorder(BorderFactory.createEmptyBorder());
+    JScrollPane scroll1 = new JScrollPane(table);
+    scroll1.setBorder(BorderFactory.createEmptyBorder());
+    scroll1.setViewportBorder(BorderFactory.createEmptyBorder());
+    add(new JLayer<>(scroll1, new TableHeaderRolloverLayerUI()));
 
-    TableHeaderRolloverLayerUI layerUI = new TableHeaderRolloverLayerUI();
-    add(new JLayer<>(new JScrollPane(new JTable(makeModel())), layerUI));
-    add(new JLayer<>(scroll, layerUI));
-
-    JMenuBar mb = new JMenuBar();
-    mb.add(LookAndFeelUtils.createLookAndFeelMenu());
-    EventQueue.invokeLater(() -> getRootPane().setJMenuBar(mb));
+    JMenuBar menuBar = new JMenuBar();
+    menuBar.add(LookAndFeelUtils.createLookAndFeelMenu());
+    EventQueue.invokeLater(() -> getRootPane().setJMenuBar(menuBar));
 
     setOpaque(true);
-    setBackground(scroll.getViewport().getBackground());
+    setBackground(scroll0.getViewport().getBackground());
     setBorder(BorderFactory.createEmptyBorder(5, 5, 5, 5));
     setPreferredSize(new Dimension(320, 240));
   }
 
-  private static TableModel makeModel() {
+  private static TableModel createModel() {
     String[] columnNames = {"String", "Integer", "Boolean"};
     Object[][] data = {
         {"aaa", 12, true}, {"bbb", 5, false}, {"CCC", 92, true}, {"DDD", 0, false},
@@ -99,31 +100,35 @@ class FlatHeaderCellRenderer extends DefaultTableCellRenderer {
 }
 
 class TableHeaderRolloverLayerUI extends LayerUI<JScrollPane> {
+  // Each JLayer needs its own instance, because the rollover state is held per LayerUI
   private boolean rollover;
 
   @Override public void paint(Graphics g, JComponent c) {
     super.paint(g, c);
-    if (c instanceof JLayer && rollover) {
-      JScrollPane scroll = (JScrollPane) ((JLayer<?>) c).getView();
-      JTable table = (JTable) scroll.getViewport().getView();
-      JTableHeader header = table.getTableHeader();
+    JTableHeader header = c instanceof JLayer ? getTableHeader((JLayer<?>) c) : null;
+    if (rollover && header != null) {
       Graphics2D g2 = (Graphics2D) g.create();
+      // The header rectangles are in JTableHeader coordinates, so convert them to
+      // JLayer coordinates and clip to the visible area of the column header viewport
+      g2.clip(SwingUtilities.convertRectangle(header, header.getVisibleRect(), c));
+      Point pt = SwingUtilities.convertPoint(header, 0, 0, c);
+      g2.translate(pt.x, pt.y);
       g2.setPaint(Color.GRAY);
-      Line2D s = new Line2D.Double();
-      int size = header.getColumnModel().getColumnCount();
+      Line2D line = new Line2D.Double();
+      int columnCount = header.getColumnModel().getColumnCount();
       double gap = 2d;
-      for (int i = 0; i < size; i++) {
+      for (int i = 0; i < columnCount; i++) {
         Rectangle r = header.getHeaderRect(i);
         double y1 = r.getY() + gap;
         double y2 = r.getY() + r.getHeight() - gap - gap;
-        s.setLine(r.getX(), y1, r.getX(), y2);
         if (i != 0) {
-          g2.draw(s);
+          line.setLine(r.getX(), y1, r.getX(), y2);
+          g2.draw(line);
         }
-        if (i < size - 1) {
-          double xx = r.getX() + r.getWidth() - gap;
-          s.setLine(xx, y1, xx, y2);
-          g2.draw(s);
+        if (i < columnCount - 1) {
+          double rightX = r.getX() + r.getWidth() - gap;
+          line.setLine(rightX, y1, rightX, y2);
+          g2.draw(line);
         }
       }
       g2.dispose();
@@ -148,19 +153,48 @@ class TableHeaderRolloverLayerUI extends LayerUI<JScrollPane> {
   @Override protected void processMouseEvent(MouseEvent e, JLayer<? extends JScrollPane> l) {
     super.processMouseEvent(e, l);
     Component c = e.getComponent();
-    if (e.getID() == MouseEvent.MOUSE_RELEASED) {
-      rollover = c.getBounds().contains(e.getPoint());
-      c.repaint();
+    int id = e.getID();
+    if (id == MouseEvent.MOUSE_RELEASED) {
+      // e.getPoint() is in the source component coordinates, so use contains(...)
+      // instead of getBounds().contains(...)
+      setRollover(l, c instanceof JTableHeader && c.contains(e.getPoint()));
+    } else if (id == MouseEvent.MOUSE_EXITED && c instanceof JTableHeader) {
+      // Keep the separators while dragging (e.g. resizing a TableColumn)
+      boolean dragging = (e.getModifiersEx() & InputEvent.BUTTON1_DOWN_MASK) != 0;
+      if (!dragging) {
+        setRollover(l, false);
+      }
     }
   }
 
   @Override protected void processMouseMotionEvent(MouseEvent e, JLayer<? extends JScrollPane> l) {
     super.processMouseMotionEvent(e, l);
-    Component c = e.getComponent();
     int id = e.getID();
-    boolean b = id == MouseEvent.MOUSE_MOVED || id == MouseEvent.MOUSE_DRAGGED;
-    rollover = b && c instanceof JTableHeader;
-    l.repaint(c.getBounds());
+    boolean moved = id == MouseEvent.MOUSE_MOVED || id == MouseEvent.MOUSE_DRAGGED;
+    setRollover(l, moved && e.getComponent() instanceof JTableHeader);
+  }
+
+  private void setRollover(JLayer<?> layer, boolean newRollover) {
+    // Repaint only when the rollover state changes
+    if (rollover != newRollover) {
+      rollover = newRollover;
+      JTableHeader header = getTableHeader(layer);
+      if (header != null) {
+        header.repaint();
+      }
+    }
+  }
+
+  private static JTableHeader getTableHeader(JLayer<?> layer) {
+    JTableHeader header = null;
+    Component view = layer.getView();
+    if (view instanceof JScrollPane) {
+      JViewport columnHeader = ((JScrollPane) view).getColumnHeader();
+      if (columnHeader != null && columnHeader.getView() instanceof JTableHeader) {
+        header = (JTableHeader) columnHeader.getView();
+      }
+    }
+    return header;
   }
 }
 
@@ -175,7 +209,7 @@ final class LookAndFeelUtils {
     JMenu menu = new JMenu("LookAndFeel");
     ButtonGroup buttonGroup = new ButtonGroup();
     for (UIManager.LookAndFeelInfo info : UIManager.getInstalledLookAndFeels()) {
-      AbstractButton b = makeButton(info);
+      AbstractButton b = createButton(info);
       initLookAndFeelAction(info, b);
       menu.add(b);
       buttonGroup.add(b);
@@ -183,7 +217,7 @@ final class LookAndFeelUtils {
     return menu;
   }
 
-  private static AbstractButton makeButton(UIManager.LookAndFeelInfo info) {
+  private static AbstractButton createButton(UIManager.LookAndFeelInfo info) {
     boolean selected = info.getClassName().equals(lookAndFeel);
     return new JRadioButtonMenuItem(info.getName(), selected);
   }
