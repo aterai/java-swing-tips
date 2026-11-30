@@ -33,9 +33,9 @@ public final class MainPanel extends JPanel {
       }
     }
 
-    JMenuBar mb = new JMenuBar();
-    mb.add(LookAndFeelUtils.createLookAndFeelMenu());
-    EventQueue.invokeLater(() -> getRootPane().setJMenuBar(mb));
+    JMenuBar lafMenuBar = new JMenuBar();
+    lafMenuBar.add(LookAndFeelUtils.createLookAndFeelMenu());
+    EventQueue.invokeLater(() -> getRootPane().setJMenuBar(lafMenuBar));
 
     JPanel p = new JPanel(new BorderLayout());
     p.add(menuBar, BorderLayout.NORTH);
@@ -72,13 +72,13 @@ public final class MainPanel extends JPanel {
     JMenu menu4 = new JMenu("information");
     menu4.setIcon(UIManager.getIcon("OptionPane.informationIcon"));
     menuBar.add(menu4);
-    menu4.add(makeSubMenu());
+    menu4.add(createSubMenu());
 
     menuBar.add(new JSeparator(SwingConstants.HORIZONTAL));
-    menuBar.add(makeSubMenu());
+    menuBar.add(createSubMenu());
   }
 
-  private static JMenu makeSubMenu() {
+  private static JMenu createSubMenu() {
     JMenu sub1 = new JMenu("JMenu1");
     sub1.add("MenuItem1");
     sub1.add("MenuItem2");
@@ -115,11 +115,16 @@ class VerticalMenuListener implements MenuListener {
   @Override public void menuSelected(MenuEvent e) {
     Object src = e.getSource();
     if (src instanceof JMenu && ((JMenu) src).isTopLevelMenu()) {
+      JMenu menu = (JMenu) src;
+      // Relocate the popup after BasicMenuUI has shown it below the menu
       EventQueue.invokeLater(() -> {
-        JMenu menu = (JMenu) src;
-        Point loc = menu.getLocationOnScreen();
-        loc.x += menu.getWidth();
-        menu.getPopupMenu().setLocation(loc);
+        // getLocationOnScreen() throws IllegalComponentStateException
+        // if the menu is no longer showing when this deferred task runs
+        if (menu.isShowing()) {
+          Point loc = menu.getLocationOnScreen();
+          loc.x += menu.getWidth();
+          menu.getPopupMenu().setLocation(loc);
+        }
       });
     }
   }
@@ -144,7 +149,7 @@ final class LookAndFeelUtils {
     JMenu menu = new JMenu("LookAndFeel");
     ButtonGroup buttonGroup = new ButtonGroup();
     for (UIManager.LookAndFeelInfo info : UIManager.getInstalledLookAndFeels()) {
-      AbstractButton b = makeButton(info);
+      AbstractButton b = createButton(info);
       initLookAndFeelAction(info, b);
       menu.add(b);
       buttonGroup.add(b);
@@ -152,7 +157,7 @@ final class LookAndFeelUtils {
     return menu;
   }
 
-  private static AbstractButton makeButton(UIManager.LookAndFeelInfo info) {
+  private static AbstractButton createButton(UIManager.LookAndFeelInfo info) {
     boolean selected = info.getClassName().equals(lookAndFeel);
     return new JRadioButtonMenuItem(info.getName(), selected);
   }
