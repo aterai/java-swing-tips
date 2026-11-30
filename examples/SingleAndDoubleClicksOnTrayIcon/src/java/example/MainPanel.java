@@ -16,6 +16,7 @@ import javax.swing.event.PopupMenuEvent;
 import javax.swing.event.PopupMenuListener;
 
 public final class MainPanel extends JPanel {
+  private static final int CLICK_DELAY = 500;
   private final JPopupMenu popup = new JPopupMenu();
 
   private MainPanel() {
@@ -31,31 +32,32 @@ public final class MainPanel extends JPanel {
     });
   }
 
-  private void openLookAndFeelBox(JPopupMenu lnf, JDialog tmp, Point pt) {
-    Point p = TrayIconUtils.adjustPopupLocation(lnf, pt);
-    p.move(p.x - 20, p.y - 20);
+  private static void openLookAndFeelBox(JPopupMenu lnfPopup, JDialog tmp, Point pt) {
+    Point p = TrayIconUtils.adjustPopupLocation(lnfPopup, pt);
+    p.translate(-20, -20);
     tmp.setLocation(p);
     tmp.setVisible(true);
     tmp.toFront();
-    lnf.show(tmp, 0, 0);
+    lnfPopup.show(tmp, 0, 0);
   }
 
   private void createPopupMenu(Frame frame) {
-    JPopupMenu lnfPop = new JPopupMenu();
-    lnfPop.setLayout(new BorderLayout());
-    lnfPop.add(LookAndFeelUtils.createLookAndFeelBox(lnfPop));
-    lnfPop.pack();
     JDialog tmp = new JDialog();
     tmp.setUndecorated(true);
     tmp.setAlwaysOnTop(true);
+    JPopupMenu lnfPopup = new JPopupMenu();
+    lnfPopup.setLayout(new BorderLayout());
+    lnfPopup.add(LookAndFeelUtils.createLookAndFeelBox(lnfPopup));
+    lnfPopup.pack();
+    // Hide the temporary parent window when the single-click window is closed
+    lnfPopup.addPopupMenuListener(new TemporaryParentPopupListener(tmp));
     Point loc = new Point();
     TrayIcon icon = new TrayIcon(TrayIconUtils.createDefaultImage(), "TRAY", null);
     icon.addMouseListener(new TrayIconPopupMenuHandler(popup, tmp));
     icon.addMouseListener(new MouseAdapter() {
-      private final Timer timer = new Timer(500, e -> {
-        ((Timer) e.getSource()).stop();
-        openLookAndFeelBox(lnfPop, tmp, loc);
-      });
+      // Wait a little to see if a second click follows before treating it as a single click
+      private final Timer timer = createSingleClickTimer(
+          () -> openLookAndFeelBox(lnfPopup, tmp, loc));
 
       @Override public void mousePressed(MouseEvent e) {
         loc.setLocation(e.getPoint());
@@ -63,7 +65,7 @@ public final class MainPanel extends JPanel {
       }
 
       @Override public void mouseClicked(MouseEvent e) {
-        iconClicked(e, timer, lnfPop, frame);
+        iconClicked(e, timer, lnfPopup, frame);
       }
     });
     try {
@@ -75,11 +77,8 @@ public final class MainPanel extends JPanel {
     // init JPopupMenu
     popup.addPopupMenuListener(new TemporaryParentPopupListener(tmp));
     popup.add(createLabel("Quick access", "Left-click")).addActionListener(e ->
-        EventQueue.invokeLater(() -> openLookAndFeelBox(lnfPop, tmp, loc)));
-    popup.add(createLabel("Settings", "Double-click")).addActionListener(e -> {
-      frame.setExtendedState(Frame.NORMAL);
-      frame.setVisible(true);
-    });
+        EventQueue.invokeLater(() -> openLookAndFeelBox(lnfPopup, tmp, loc)));
+    popup.add(createLabel("Settings", "Double-click")).addActionListener(e -> showFrame(frame));
     popup.addSeparator();
     popup.add(createLabel("Documentation", null));
     popup.add(createLabel("Report bug", null));
@@ -95,21 +94,31 @@ public final class MainPanel extends JPanel {
     });
   }
 
+  private static Timer createSingleClickTimer(Runnable singleClickAction) {
+    Timer timer = new Timer(CLICK_DELAY, e -> singleClickAction.run());
+    timer.setRepeats(false);
+    return timer;
+  }
+
   private static void iconPressed(MouseEvent e, Timer timer) {
     if (SwingUtilities.isLeftMouseButton(e)) {
-      timer.setDelay(500);
-      timer.setRepeats(false);
       timer.start();
     }
   }
 
-  private static void iconClicked(MouseEvent e, Timer timer, JPopupMenu popup, Frame frame) {
+  private static void iconClicked(MouseEvent e, Timer timer, JPopupMenu lnfPopup, Frame frame) {
     boolean isDoubleClick = e.getClickCount() >= 2;
     if (SwingUtilities.isLeftMouseButton(e) && isDoubleClick) {
       timer.stop();
-      popup.setVisible(false);
-      frame.setVisible(true);
+      lnfPopup.setVisible(false);
+      showFrame(frame);
     }
+  }
+
+  private static void showFrame(Frame frame) {
+    // The frame is disposed while still in the ICONIFIED state, so restore it first
+    frame.setExtendedState(Frame.NORMAL);
+    frame.setVisible(true);
   }
 
   private static String createLabel(String title, String help) {
@@ -175,10 +184,9 @@ final class TrayIconUtils {
   }
 
   private static Rectangle getScreenBounds(Component c, Point pt) {
-    Point p = new Point(pt);
     Rectangle screenBounds = new Rectangle();
     if (!GraphicsEnvironment.isHeadless()) {
-      GraphicsConfiguration gc = getGraphicsConfiguration(p);
+      GraphicsConfiguration gc = getGraphicsConfiguration(pt);
       // If not found and popup have invoker, ask invoker about his gc
       if (Objects.isNull(gc) && Objects.nonNull(c)) {
         gc = c.getGraphicsConfiguration();
