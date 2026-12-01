@@ -18,19 +18,19 @@ public final class MainPanel extends JPanel {
     String text = "012345678901234567890123456789012345678901234567890123456789";
     Box box = Box.createVerticalBox();
     box.setBorder(BorderFactory.createEmptyBorder(5, 5, 5, 5));
-    box.add(makeTitledPanel("default JLabel ellipsis", new JLabel(text)));
+    box.add(createTitledPanel("default JLabel ellipsis", new JLabel(text)));
     box.add(Box.createVerticalStrut(5));
-    box.add(makeTitledPanel("html JLabel fade out", new FadeOutLabel("<html>" + text)));
+    box.add(createTitledPanel("html JLabel fade out", new FadeOutLabel("<html>" + text)));
     box.add(Box.createVerticalStrut(5));
-    box.add(makeTitledPanel("JLabel TextLayout fade out", new TextOverflowFadeLabel(text)));
+    box.add(createTitledPanel("JLabel TextLayout fade out", new TextOverflowFadeLabel(text)));
     box.add(Box.createVerticalStrut(5));
-    box.add(makeTitledPanel("JLabel BufferedImage fade out", new FadingOutLabel(text)));
+    box.add(createTitledPanel("JLabel BufferedImage fade out", new FadingOutLabel(text)));
     box.add(Box.createVerticalGlue());
     add(box, BorderLayout.NORTH);
     setPreferredSize(new Dimension(320, 240));
   }
 
-  private static Component makeTitledPanel(String title, Component c) {
+  private static Component createTitledPanel(String title, Component c) {
     JPanel p = new JPanel(new BorderLayout());
     p.setBorder(BorderFactory.createTitledBorder(title));
     p.add(c);
@@ -61,7 +61,6 @@ public final class MainPanel extends JPanel {
 
 class FadeOutLabel extends JLabel {
   private static final int LENGTH = 20;
-  private static final float DIFF = .05f;
 
   protected FadeOutLabel(String text) {
     super(text);
@@ -77,12 +76,12 @@ class FadeOutLabel extends JLabel {
     g2.setComposite(AlphaComposite.SrcOver.derive(.99f));
     super.paintComponent(g2);
 
-    int rw = r.width;
+    // The fade-out area starts at the right edge of the opaque area (not at x = width)
+    int fadeX = r.x + r.width;
     r.width = 1;
-    float alpha = 1f;
-    for (int x = rw; x < rw + LENGTH; x++) {
-      r.x = x;
-      alpha = Math.max(0f, alpha - DIFF);
+    for (int i = 0; i < LENGTH; i++) {
+      r.x = fadeX + i;
+      float alpha = Math.max(0f, 1f - (i + 1) / (float) LENGTH);
       g2.setComposite(AlphaComposite.SrcOver.derive(alpha));
       g2.setClip(r);
       super.paintComponent(g2);
@@ -93,35 +92,40 @@ class FadeOutLabel extends JLabel {
 
 class TextOverflowFadeLabel extends JLabel {
   private static final int LENGTH = 20;
-  private static final float DIFF = .05f;
 
   protected TextOverflowFadeLabel(String text) {
     super(text);
   }
 
   @Override protected void paintComponent(Graphics g) {
+    String text = getText();
+    if (text == null || text.isEmpty()) {
+      // TextLayout throws IllegalArgumentException for an empty string
+      super.paintComponent(g);
+      return;
+    }
     Graphics2D g2 = (Graphics2D) g.create();
     g2.setFont(g.getFont());
     g2.setPaint(getForeground());
 
     FontRenderContext frc = g2.getFontRenderContext();
-    TextLayout tl = new TextLayout(getText(), getFont(), frc);
+    TextLayout tl = new TextLayout(text, getFont(), frc);
+    int baseline = getBaseline(getWidth(), getHeight());
     Rectangle r = SwingUtilities.calculateInnerArea(this, null);
-    int baseline = getBaseline(r.width, r.height);
     r.width -= LENGTH;
-    int rx = r.x;
+    int textX = r.x;
     g2.setClip(r);
-    tl.draw(g2, rx, baseline);
+    tl.draw(g2, textX, baseline);
 
-    int rw = r.width;
+    // The fade-out area starts at the right edge of the opaque area (not at x = width)
+    int fadeX = r.x + r.width;
     r.width = 1;
-    float alpha = 1f;
-    for (int x = rw; x < rw + LENGTH; x++) {
-      r.x = x;
-      alpha = Math.max(0f, alpha - DIFF);
+    for (int i = 0; i < LENGTH; i++) {
+      r.x = fadeX + i;
+      float alpha = Math.max(0f, 1f - (i + 1) / (float) LENGTH);
       g2.setComposite(AlphaComposite.SrcOver.derive(alpha));
       g2.setClip(r);
-      tl.draw(g2, rx, baseline);
+      tl.draw(g2, textX, baseline);
     }
     g2.dispose();
   }
@@ -140,26 +144,36 @@ class FadingOutLabel extends JLabel {
     // super.paintComponent(g);
     int w = getWidth();
     int h = getHeight();
+    String text = getText();
+    if (w <= 0 || h <= 0 || text == null || text.isEmpty()) {
+      // BufferedImage requires a positive size and TextLayout a non-empty string
+      return;
+    }
     if (Objects.isNull(buffer) || dim.width != w || dim.height != h) {
       dim.setSize(w, h);
-      buffer = updateImage(dim);
+      buffer = updateImage(dim, text);
     }
     g.drawImage(buffer, 0, 0, this);
   }
 
-  private BufferedImage updateImage(Dimension d) {
+  private BufferedImage updateImage(Dimension d, String text) {
     BufferedImage img = new BufferedImage(d.width, d.height, BufferedImage.TYPE_INT_ARGB);
     Graphics2D g2 = img.createGraphics();
     g2.setFont(getFont());
     g2.setPaint(getForeground());
     FontRenderContext frc = g2.getFontRenderContext();
-    TextLayout tl = new TextLayout(getText(), getFont(), frc);
+    TextLayout tl = new TextLayout(text, getFont(), frc);
     int baseline = getBaseline(d.width, d.height);
-    tl.draw(g2, getInsets().left, baseline);
+    Insets i = getInsets();
+    tl.draw(g2, i.left, baseline);
     g2.dispose();
 
-    int spx = Math.max(0, d.width - LENGTH);
-    for (int x = 0; x < LENGTH; x++) {
+    // Fade out the LENGTH pixels at the right edge of the inner area,
+    // clamped to the image bounds so that a narrow label does not overflow
+    int innerRight = Math.max(0, d.width - i.right);
+    int spx = Math.max(0, innerRight - LENGTH);
+    int fadeWidth = innerRight - spx;
+    for (int x = 0; x < fadeWidth; x++) {
       float factor = 1f - x / (float) LENGTH;
       for (int y = 0; y < d.height; y++) {
         int argb = img.getRGB(spx + x, y);
