@@ -5,9 +5,11 @@
 package example;
 
 import java.awt.*;
+import java.awt.event.ItemEvent;
 import java.util.Collections;
 import java.util.Objects;
 import java.util.logging.Logger;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import javax.swing.*;
 import javax.swing.table.DefaultTableModel;
@@ -21,30 +23,6 @@ public final class MainPanel extends JPanel {
     UIManager.put("CheckBoxMenuItem.doNotCloseOnMouseClick", true);
     JTable table = new JTable(new DefaultTableModel(12, 8));
     table.getTableHeader().setComponentPopupMenu(new TableHeaderPopupMenu(table));
-
-    // JPopupMenu pop = new TableHeaderPopupMenu(table);
-    // JTableHeader header = table.getTableHeader();
-    // header.setComponentPopupMenu(pop);
-    // pop.addPopupMenuListener(new PopupMenuListener() {
-    //   @Override public void popupMenuWillBecomeInvisible(PopupMenuEvent e) {
-    //     cleanupHeader();
-    //   }
-    //
-    //   @Override public void popupMenuCanceled(PopupMenuEvent e) {
-    //     /* not needed */
-    //   }
-    //
-    //   @Override public void popupMenuWillBecomeVisible(PopupMenuEvent e) {
-    //     cleanupHeader(); // Java 9 doNotCloseOnMouseClick ArrayIndexOutOfBoundsException
-    //   }
-    //
-    //   private void cleanupHeader() {
-    //     header.setDraggedColumn(null);
-    //     // header.repaint();
-    //     // table.repaint();
-    //     repaint();
-    //   }
-    // });
 
     add(new JScrollPane(table));
     setPreferredSize(new Dimension(320, 240));
@@ -83,43 +61,53 @@ final class TableHeaderPopupMenu extends JPopupMenu {
 
   private JMenuItem createCheckBoxMenuItem(TableColumn column, TableColumnModel model) {
     String name = Objects.toString(column.getHeaderValue());
-    // System.out.format("%s - %s%n", name, column.getIdentifier());
     JMenuItem item = new JCheckBoxMenuItem(name, true);
     item.addItemListener(e -> {
-      ItemSelectable c = e.getItemSelectable();
-      if (c instanceof AbstractButton && ((AbstractButton) c).isSelected()) {
-        model.addColumn(column);
+      if (e.getStateChange() == ItemEvent.SELECTED) {
+        addColumn(model, column);
       } else {
         model.removeColumn(column);
       }
-      updateMenuItems(model.getColumnCount() == 1);
+      updateMenuItems(model);
     });
     return item;
+  }
+
+  // Restore the column near its original position instead of appending it to the end
+  private static void addColumn(TableColumnModel model, TableColumn column) {
+    int modelIndex = column.getModelIndex();
+    int count = model.getColumnCount();
+    int target = IntStream.range(0, count)
+        .filter(i -> model.getColumn(i).getModelIndex() > modelIndex)
+        .findFirst()
+        .orElse(count);
+    model.addColumn(column);
+    model.moveColumn(count, target);
   }
 
   @Override public void show(Component c, int x, int y) {
     if (c instanceof JTableHeader) {
       JTableHeader header = (JTableHeader) c;
+      // Clear the dragged column to avoid ArrayIndexOutOfBoundsException
+      // when a column is removed while the popup stays open (Java 9+)
       header.setDraggedColumn(null);
       header.repaint();
       header.getTable().repaint();
-      updateMenuItems(header.getColumnModel().getColumnCount() == 1);
+      updateMenuItems(header.getColumnModel());
       super.show(c, x, y);
     }
   }
 
-  private void updateMenuItems(boolean isOnlyOneMenu) {
-    if (isOnlyOneMenu) {
-      descendants(this)
-          .map(MenuElement::getComponent)
-          .filter(AbstractButton.class::isInstance)
-          .map(AbstractButton.class::cast)
-          .forEach(b -> b.setEnabled(!b.isSelected()));
-    } else {
-      descendants(this)
-          .map(MenuElement::getComponent)
-          .forEach(c -> c.setEnabled(true));
-    }
+  // Prevent all columns from being hidden by disabling the last selected item
+  private void updateMenuItems(TableColumnModel model) {
+    boolean isOnlyOne = model.getColumnCount() == 1;
+    descendants(this)
+        .map(MenuElement::getComponent)
+        .forEach(c -> c.setEnabled(!isOnlyOne || !isSelected(c)));
+  }
+
+  private static boolean isSelected(Component c) {
+    return c instanceof AbstractButton && ((AbstractButton) c).isSelected();
   }
 
   private static Stream<MenuElement> descendants(MenuElement me) {
