@@ -19,12 +19,9 @@ import java.time.temporal.WeekFields;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
 import java.util.Optional;
 import java.util.Random;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.logging.Logger;
-import java.util.stream.IntStream;
 import javax.swing.*;
 
 public final class MainPanel extends JPanel {
@@ -53,14 +50,12 @@ public final class MainPanel extends JPanel {
     });
     box.add(createLabel("More", font));
 
-    JPanel p = new JPanel(new GridBagLayout());
+    JPanel p = createListBackgroundPanel();
     p.setBorder(BorderFactory.createEmptyBorder(10, 2, 10, 2));
-    p.setBackground(Color.WHITE);
 
     GridBagConstraints c = new GridBagConstraints();
     p.add(createWeekCalendar(weekList, font), c);
 
-    // c.insets = new Insets(10, 0, 2, 0);
     c.gridy = 1;
     c.anchor = GridBagConstraints.LINE_END;
     p.add(box, c);
@@ -72,80 +67,85 @@ public final class MainPanel extends JPanel {
   }
 
   private static Component createWeekCalendar(JList<Contribution> weekList, Font font) {
-    Locale l = Locale.getDefault();
-    WeekFields weekFields = WeekFields.of(l);
+    JList<String> weekdayHeader = new JList<>(createWeekModel());
+    weekdayHeader.setEnabled(false);
+    weekdayHeader.setFont(font);
+    weekdayHeader.setLayoutOrientation(JList.VERTICAL_WRAP);
+    weekdayHeader.setVisibleRowCount(DayOfWeek.values().length);
+    weekdayHeader.setFixedCellHeight(ContributionIcon.CELL_SIZE.height);
 
-    DefaultListModel<String> weekModel = new DefaultListModel<>();
-    DayOfWeek firstDayOfWeek = weekFields.getFirstDayOfWeek();
-    for (int i = 0; i < DayOfWeek.values().length; i++) {
-      boolean isEven = i % 2 == 0;
-      if (isEven) {
-        weekModel.add(i, "");
-      } else {
-        weekModel.add(i, firstDayOfWeek.plus(i).getDisplayName(TextStyle.SHORT_STANDALONE, l));
-      }
-    }
-    JList<String> rowHeader = new JList<>(weekModel);
-    rowHeader.setEnabled(false);
-    rowHeader.setFont(font);
-    rowHeader.setLayoutOrientation(JList.VERTICAL_WRAP);
-    rowHeader.setVisibleRowCount(DayOfWeek.values().length);
-    rowHeader.setFixedCellHeight(ContributionIcon.CELL_SIZE.height);
-
-    JPanel colHeader = new JPanel(new GridBagLayout());
-    colHeader.setBackground(Color.WHITE);
+    JPanel monthHeader = createListBackgroundPanel();
     GridBagConstraints c = new GridBagConstraints();
-    for (c.gridx = 0; c.gridx < CalendarViewListModel.WEEK_VIEW; c.gridx++) {
+    for (c.gridx = 0; c.gridx < CalendarViewListModel.WEEK_COUNT; c.gridx++) {
       // grid guides
-      colHeader.add(Box.createHorizontalStrut(ContributionIcon.CELL_SIZE.width), c);
+      monthHeader.add(Box.createHorizontalStrut(ContributionIcon.CELL_SIZE.width), c);
     }
     c.anchor = GridBagConstraints.LINE_START;
     c.gridy = 1;
     c.gridwidth = 3; // use 3 columns to display the name of the month
-    for (c.gridx = 0; c.gridx < CalendarViewListModel.WEEK_VIEW - c.gridwidth + 1; c.gridx++) {
+    // The last (gridwidth - 1) columns cannot hold a 3-column month label
+    int max = CalendarViewListModel.WEEK_COUNT - c.gridwidth + 1;
+    Locale locale = Locale.getDefault();
+    for (c.gridx = 0; c.gridx < max; c.gridx++) {
       int index = c.gridx * DayOfWeek.values().length;
-      Contribution contribution = weekList.getModel().getElementAt(index);
-      LocalDate date = contribution.getDate();
-      boolean isFirst = date.getMonth() != date.minusWeeks(1L).getMonth();
-      if (isFirst) {
-        colHeader.add(createLabel(date.getMonth().getDisplayName(TextStyle.SHORT, l), font), c);
+      LocalDate date = weekList.getModel().getElementAt(index).getDate();
+      boolean isFirstWeek = date.getMonth() != date.minusWeeks(1L).getMonth();
+      if (isFirstWeek) {
+        String displayName = date.getMonth().getDisplayName(TextStyle.SHORT, locale);
+        monthHeader.add(createLabel(displayName, font), c);
       }
     }
-    return createScrollPane(weekList, colHeader);
+    return createScrollPane(weekList, weekdayHeader, monthHeader);
   }
 
-  private static JScrollPane createScrollPane(JList<Contribution> weekList, JPanel colHeader) {
-    return new JScrollPane(weekList) {
+  private static ListModel<String> createWeekModel() {
+    Locale locale = Locale.getDefault();
+    DayOfWeek firstDayOfWeek = WeekFields.of(locale).getFirstDayOfWeek();
+    DefaultListModel<String> weekModel = new DefaultListModel<>();
+    for (int i = 0; i < DayOfWeek.values().length; i++) {
+      // Label only every other row (Mon, Wed, Fri in the US locale) to save space
+      boolean isEven = i % 2 == 0;
+      String name = isEven
+          ? ""
+          : firstDayOfWeek.plus(i).getDisplayName(TextStyle.SHORT_STANDALONE, locale);
+      weekModel.addElement(name);
+    }
+    return weekModel;
+  }
+
+  private static JScrollPane createScrollPane(
+      Component view, Component weekdayHeader, Component monthHeader) {
+    return new JScrollPane(view) {
       @Override public void updateUI() {
         super.updateUI();
         setBorder(BorderFactory.createEmptyBorder());
-        setColumnHeaderView(colHeader);
-        setRowHeaderView(rowHeader);
+        // Note: do not name the parameters rowHeader / columnHeader, as they would be
+        // shadowed by the protected JViewport fields inherited from JScrollPane
+        setColumnHeaderView(monthHeader);
+        setRowHeaderView(weekdayHeader);
         setVerticalScrollBarPolicy(VERTICAL_SCROLLBAR_NEVER);
         setHorizontalScrollBarPolicy(HORIZONTAL_SCROLLBAR_NEVER);
-        setBackground(Color.WHITE);
+        setBackground(getListBackground());
       }
     };
   }
 
-  // private class ContributionListRenderer implements ListCellRenderer<Contribution> {
-  //   private final ListCellRenderer<? super Contribution> r = new DefaultListCellRenderer();
-  //
-  //   @Override public Component getListCellRendererComponent(JList<? extends Contribution> list, Contribution value, int index, boolean isSelected, boolean cellHasFocus) {
-  //     // Contribution v = Optional.ofNullable(value).orElseGet(list::getPrototypeCellValue);
-  //     Component c = r.getListCellRendererComponent(
-  //         list, value, index, isSelected, cellHasFocus);
-  //     if (c instanceof JLabel) {
-  //       JLabel l = (JLabel) c;
-  //       if (value.date.isAfter(currentLocalDate)) {
-  //         l.setIcon(new ContributionIcon(Color.WHITE));
-  //       } else {
-  //         l.setIcon(activityIcons.get(value.activity));
-  //       }
-  //     }
-  //     return c;
-  //   }
-  // }
+  // Use the List.background of the current LookAndFeel instead of a fixed Color.WHITE,
+  // so that the calendar area blends in with LookAndFeels such as Motif.
+  // Copy it into a plain Color (not a UIResource), otherwise SynthLookAndFeel (Nimbus)
+  // replaces it with its own Panel.background.
+  private static Color getListBackground() {
+    return new Color(UIManager.getColor("List.background").getRGB());
+  }
+
+  private static JPanel createListBackgroundPanel() {
+    return new JPanel(new GridBagLayout()) {
+      @Override public void updateUI() {
+        super.updateUI();
+        setBackground(getListBackground());
+      }
+    };
+  }
 
   private static JLabel createLabel(String title, Font font) {
     JLabel label = new JLabel(title);
@@ -195,31 +195,27 @@ class Contribution {
 }
 
 class CalendarViewListModel extends AbstractListModel<Contribution> {
-  public static final int WEEK_VIEW = 27;
+  public static final int WEEK_COUNT = 27;
   private final LocalDate startDate;
-  private final int displayDays;
-  private final Map<LocalDate, Integer> contribution;
+  private final int[] activities;
 
   protected CalendarViewListModel(LocalDate date) {
     super();
+    // 1-based day-of-week index according to the first day of week of the default locale
     int dow = date.get(WeekFields.of(Locale.getDefault()).dayOfWeek());
-    this.startDate = date.minusWeeks(WEEK_VIEW - 1L).minusDays(dow - 1L);
-    this.displayDays = DayOfWeek.values().length * (WEEK_VIEW - 1) + dow;
-    this.contribution = new ConcurrentHashMap<>(displayDays);
-    Random rnd = new Random();
-    IntStream.range(0, displayDays).forEach(i -> {
-      int iv = rnd.nextInt(5);
-      contribution.put(startDate.plusDays(i), iv);
-    });
+    this.startDate = date.minusWeeks(WEEK_COUNT - 1L).minusDays(dow - 1L);
+    // The last cell is today: (WEEK_COUNT - 1) full weeks + days elapsed in this week
+    int dayCount = DayOfWeek.values().length * (WEEK_COUNT - 1) + dow;
+    // Index the random activity levels by the offset from startDate instead of a Map
+    this.activities = new Random().ints(dayCount, 0, 5).toArray();
   }
 
   @Override public int getSize() {
-    return displayDays;
+    return activities.length;
   }
 
   @Override public Contribution getElementAt(int index) {
-    LocalDate date = startDate.plusDays(index);
-    return new Contribution(date, contribution.get(date));
+    return new Contribution(startDate.plusDays(index), activities[index]);
   }
 }
 
@@ -250,13 +246,15 @@ class ContributionIcon implements Icon {
 }
 
 class ContributionCalendarList extends JList<Contribution> {
+  // Fully transparent so that the list background shows through
+  private static final Icon EMPTY_ICON = new ContributionIcon(new Color(0x0, true));
   private final List<Icon> activityIcons;
-  private final LocalDate currentLocalDate;
+  private final LocalDate today;
   private transient JToolTip tip;
 
   protected ContributionCalendarList(LocalDate date, List<Icon> activityIcons) {
     super(new CalendarViewListModel(date));
-    this.currentLocalDate = date;
+    this.today = date;
     this.activityIcons = activityIcons;
   }
 
@@ -288,15 +286,16 @@ class ContributionCalendarList extends JList<Contribution> {
   }
 
   @Override public Point getToolTipLocation(MouseEvent e) {
+    // Show the balloon centered just above the cell instead of below the mouse cursor
     return Optional.ofNullable(getToolTipText(e)).map(toolTipText -> {
       int i = locationToIndex(e.getPoint());
-      JToolTip tips = createToolTip();
-      tips.setTipText(toolTipText);
+      JToolTip toolTip = createToolTip();
+      toolTip.setTipText(toolTipText);
       Rectangle r = getCellBounds(i, i);
-      Dimension d = tips.getPreferredSize();
-      int cellCenterX = (int) (r.getCenterX() - d.getWidth() / 2d);
-      int cellTopY = r.y - d.height - 2;
-      return new Point(cellCenterX, cellTopY);
+      Dimension d = toolTip.getPreferredSize();
+      int x = (int) (r.getCenterX() - d.getWidth() / 2d);
+      int y = r.y - d.height - 2;
+      return new Point(x, y);
     }).orElse(null);
   }
 
@@ -309,16 +308,16 @@ class ContributionCalendarList extends JList<Contribution> {
   }
 
   private Icon getActivityIcon(Contribution value) {
-    return value.getDate().isAfter(currentLocalDate)
-        ? new ContributionIcon(Color.WHITE)
+    return value.getDate().isAfter(today)
+        ? EMPTY_ICON
         : activityIcons.get(value.getActivity());
   }
 
-  private String getActivityText(int idx) {
-    Contribution c = getModel().getElementAt(idx);
+  private String getActivityText(int index) {
+    Contribution c = getModel().getElementAt(index);
     int activity = c.getActivity();
-    String actTxt = activity == 0 ? "No" : Integer.toString(activity);
-    return String.format("%s contribution on %s", actTxt, c.getDate());
+    String count = activity == 0 ? "No" : Integer.toString(activity);
+    return String.format("%s contribution on %s", count, c.getDate());
   }
 }
 
@@ -374,9 +373,10 @@ class BalloonToolTip extends JToolTip {
     return area;
   }
 
+  // A heavyweight popup window that supports per-pixel translucency
   private static boolean isHeavyWeight(Window w) {
-    boolean isHeavyWeight = w.getType() == Window.Type.POPUP;
+    boolean isPopup = w.getType() == Window.Type.POPUP;
     GraphicsConfiguration gc = w.getGraphicsConfiguration();
-    return gc != null && gc.isTranslucencyCapable() && isHeavyWeight;
+    return isPopup && gc != null && gc.isTranslucencyCapable();
   }
 }
