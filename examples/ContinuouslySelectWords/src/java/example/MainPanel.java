@@ -77,6 +77,7 @@ class SelectWordCaret extends DefaultCaret {
     if (SwingUtilities.isLeftMouseButton(e) && !e.isConsumed() && clickCount > 1) {
       boolean isDoubleClicked = clickCount == 2;
       if (isDoubleClicked) {
+        // The word has already been selected by DefaultCaret#mousePressed(...)
         selectingMode = SelectingMode.WORD;
         p0 = Math.min(getDot(), getMark());
         p1 = Math.max(getDot(), getMark());
@@ -99,24 +100,15 @@ class SelectWordCaret extends DefaultCaret {
   }
 
   @Override public void mouseDragged(MouseEvent e) {
-    if (!e.isConsumed() && SwingUtilities.isLeftMouseButton(e)) {
-      if (selectingMode == SelectingMode.WORD) {
-        continuouslySelectWords(e);
-      } else if (selectingMode == SelectingMode.ROW) {
-        continuouslySelectRows(e);
-      }
+    boolean isLeftDrag = !e.isConsumed() && SwingUtilities.isLeftMouseButton(e);
+    if (isLeftDrag && selectingMode == SelectingMode.WORD) {
+      continuouslySelectWords(e);
+    } else if (isLeftDrag && selectingMode == SelectingMode.ROW) {
+      continuouslySelectRows(e);
     } else {
+      // Fall back to the default character-by-character drag selection
       super.mouseDragged(e);
     }
-  }
-
-  private int getCaretPositionByLocation(JTextComponent c, Position.Bias[] biasRet, Point pt) {
-    int pos = c.getUI().viewToModel(c, pt, biasRet);
-    // Java 9: int pos = c.getUI().viewToModel2D(c, pt, biasRet);
-    if (biasRet[0] == null) {
-      biasRet[0] = Position.Bias.Forward;
-    }
-    return pos;
   }
 
   private void continuouslySelectWords(MouseEvent e) {
@@ -124,15 +116,16 @@ class SelectWordCaret extends DefaultCaret {
     JTextComponent c = getComponent();
     int pos = getCaretPositionByLocation(c, biasRet, e.getPoint());
     try {
-      if (p0 < pos && pos < p1) {
-        setDot(p0);
-        moveDot(p1, biasRet[0]);
-      } else if (p1 < pos) {
-        setDot(p0);
-        moveDot(Utilities.getWordEnd(c, pos), biasRet[0]);
-      } else if (p0 > pos) {
+      if (pos < p0) {
         setDot(p1);
         moveDot(Utilities.getWordStart(c, pos), biasRet[0]);
+      } else if (pos > p1) {
+        setDot(p0);
+        moveDot(Utilities.getWordEnd(c, pos), biasRet[0]);
+      } else {
+        // Restore the initially selected word when dragging back into it
+        setDot(p0);
+        moveDot(p1, biasRet[0]);
       }
     } catch (BadLocationException ex) {
       UIManager.getLookAndFeel().provideErrorFeedback(c);
@@ -144,19 +137,30 @@ class SelectWordCaret extends DefaultCaret {
     JTextComponent c = getComponent();
     int pos = getCaretPositionByLocation(c, biasRet, e.getPoint());
     try {
-      if (p0 < pos && pos < p1) {
-        setDot(p0);
-        moveDot(p1, biasRet[0]);
-      } else if (p1 < pos) {
-        setDot(p0);
-        moveDot(Utilities.getRowEnd(c, pos), biasRet[0]);
-      } else if (p0 > pos) {
+      if (pos < p0) {
         setDot(p1);
         moveDot(Utilities.getRowStart(c, pos), biasRet[0]);
+      } else if (pos > p1) {
+        setDot(p0);
+        moveDot(Utilities.getRowEnd(c, pos), biasRet[0]);
+      } else {
+        // Restore the initially selected row when dragging back into it
+        setDot(p0);
+        moveDot(p1, biasRet[0]);
       }
     } catch (BadLocationException ex) {
       UIManager.getLookAndFeel().provideErrorFeedback(c);
     }
+  }
+
+  @SuppressWarnings("deprecation")
+  private static int getCaretPositionByLocation(JTextComponent c, Position.Bias[] bias, Point pt) {
+    int pos = c.getUI().viewToModel(c, pt, bias);
+    // Java 9: int pos = c.getUI().viewToModel2D(c, pt, bias);
+    if (bias[0] == null) {
+      bias[0] = Position.Bias.Forward;
+    }
+    return pos;
   }
 
   @Override public boolean equals(Object o) {
