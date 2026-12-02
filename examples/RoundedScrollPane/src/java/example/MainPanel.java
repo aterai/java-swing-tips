@@ -63,10 +63,9 @@ public final class MainPanel extends JPanel {
 
   private static JTree createTree() {
     JTree tree = new JTree();
-    int row = 0;
-    while (row < tree.getRowCount()) {
+    // getRowCount() increases as rows are expanded, so re-evaluate it on each iteration
+    for (int row = 0; row < tree.getRowCount(); row++) {
       tree.expandRow(row);
-      row++;
     }
     return tree;
   }
@@ -125,16 +124,16 @@ public final class MainPanel extends JPanel {
 
 class SimpleScrollPane extends JScrollPane {
   protected SimpleScrollPane(Component view) {
-    super(view);
+    super(view, VERTICAL_SCROLLBAR_AS_NEEDED, HORIZONTAL_SCROLLBAR_NEVER);
   }
 
   @Override public void updateUI() {
     super.updateUI();
+    // Do not set the horizontal scroll bar to null here:
+    // a second updateUI() call (e.g. Look and Feel change) would throw a NullPointerException.
+    // HORIZONTAL_SCROLLBAR_NEVER is enough to hide it.
     getVerticalScrollBar().setUI(new WithoutArrowButtonScrollBarUI());
     getHorizontalScrollBar().setUI(new WithoutArrowButtonScrollBarUI());
-    setVerticalScrollBarPolicy(VERTICAL_SCROLLBAR_AS_NEEDED);
-    setHorizontalScrollBarPolicy(HORIZONTAL_SCROLLBAR_NEVER);
-    setHorizontalScrollBar(null);
   }
 }
 
@@ -242,11 +241,11 @@ class ComboRolloverHandler extends MouseAdapter {
 
 class ArrowIcon implements Icon {
   private final Color color;
-  private final Color rollover;
+  private final Color rolloverColor;
 
-  protected ArrowIcon(Color color, Color rollover) {
+  protected ArrowIcon(Color color, Color rolloverColor) {
     this.color = color;
-    this.rollover = rollover;
+    this.rolloverColor = rolloverColor;
   }
 
   @Override public void paintIcon(Component c, Graphics g, int x, int y) {
@@ -258,7 +257,7 @@ class ArrowIcon implements Icon {
       if (m.isPressed()) {
         shift = 1;
       } else {
-        g2.setPaint(m.isRollover() ? rollover : color);
+        g2.setPaint(m.isRollover() ? rolloverColor : color);
       }
     }
     g2.translate(x, y + shift);
@@ -305,10 +304,7 @@ class RoundedCornerBorder extends AbstractBorder {
     g2.dispose();
   }
 
-  @Override public Insets getBorderInsets(Component c) {
-    return new Insets(4, 8, 4, 8);
-  }
-
+  // AbstractBorder#getBorderInsets(Component) delegates to this method
   @Override public Insets getBorderInsets(Component c, Insets insets) {
     insets.set(4, 8, 4, 8);
     return insets;
@@ -320,14 +316,12 @@ class TopRoundedCornerBorder extends RoundedCornerBorder {
   @Override public void paintBorder(Component c, Graphics g, int x, int y, int width, int height) {
     Graphics2D g2 = (Graphics2D) g.create();
     g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-    if (c instanceof JPopupMenu) {
-      g2.clearRect(x, y, width, height);
-    }
     double r = ARC * 2d;
     double w = width - 1d;
     double h = height - 1d;
 
     Area round = new Area(new RoundRectangle2D.Double(x, y, w, h, r, r));
+    // Fill the bottom corners to make them square
     Rectangle b = round.getBounds();
     b.setBounds(b.x, b.y + ARC * 2, b.width, b.height - ARC * 2);
     round.add(new Area(b));
@@ -364,7 +358,8 @@ class BottomRoundedCornerBorder extends RoundedCornerBorder {
     // }
 
     double r = ARC;
-    double rr = r * 4d * (Math.sqrt(2d) - 1d) / 3d; // = r * .5522;
+    // Bezier control point offset that approximates a quarter circle: r * 0.5522
+    double rr = r * 4d * (Math.sqrt(2d) - 1d) / 3d;
     double w = width - 1d;
     double h = height - 1d;
 
@@ -376,13 +371,13 @@ class BottomRoundedCornerBorder extends RoundedCornerBorder {
     p.curveTo(x + w - r + rr, y + h, x + w, y + h - r + rr, x + w, y + h - r);
     p.lineTo(x + w, y);
     p.closePath();
-    // Area round = new Area(p);
 
     g2.setPaint(c.getBackground());
     g2.fill(p);
 
     g2.setPaint(c.getForeground());
     g2.draw(p);
+    // Erase the top edge so that the popup connects seamlessly to the combo box
     g2.setPaint(c.getBackground());
     g2.drawLine(x + 1, y, x + width - 2, y);
     g2.dispose();
