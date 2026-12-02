@@ -13,12 +13,12 @@ import javax.swing.*;
 public final class MainPanel extends JPanel {
   private MainPanel() {
     super(new GridLayout(2, 1));
-    add(makePanel(new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 10))));
-    add(makePanel(new ScrollableWrapPanel(new ScrollableWrapLayout(10, 10))));
+    add(createPanel(new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 10))));
+    add(createPanel(new ScrollableWrapPanel(new ScrollableWrapLayout(10, 10))));
     setPreferredSize(new Dimension(320, 240));
   }
 
-  private static Component makePanel(JPanel box) {
+  private static Component createPanel(JPanel box) {
     List<ListItem> model = Arrays.asList(
         new ListItem("red", new ColorIcon(Color.RED)),
         new ListItem("green", new ColorIcon(Color.GREEN)),
@@ -95,56 +95,81 @@ class ScrollableWrapPanel extends JPanel implements Scrollable {
 }
 
 class ScrollableWrapLayout extends FlowLayout {
-  private final int fixedHorizGap;
+  private final int minHorizontalGap;
 
   protected ScrollableWrapLayout(int hgap, int vgap) {
     super(LEADING, hgap, vgap);
-    fixedHorizGap = hgap;
+    minHorizontalGap = hgap;
   }
 
-  private int getPreferredHorizontalGap(Container target) {
+  // Assuming all child components have the same preferred size, divide the
+  // remaining space of the first row evenly among the n + 1 gaps
+  // (including the left and right margins) of the n components in the row.
+  private int getPreferredHorizontalGap(Container target, int width) {
     Insets insets = target.getInsets();
+    int availableWidth = width - insets.left - insets.right;
+    int usedWidth = minHorizontalGap;
     int columns = 0;
-    int width = target.getWidth();
-    if (target.getParent() instanceof JViewport) {
-      width = target.getParent().getBounds().width;
-    }
-    width -= insets.left + insets.right + fixedHorizGap * 2;
-    for (int i = 0; i < target.getComponentCount(); i++) {
-      Component m = target.getComponent(i);
-      if (m.isVisible()) {
-        Dimension d = m.getPreferredSize();
-        if (width - d.width - fixedHorizGap < 0) {
-          columns = i;
+    // If all components fit in a single row, keep the minimum gap
+    int gap = minHorizontalGap;
+    for (Component c : target.getComponents()) {
+      if (c.isVisible()) {
+        int w = c.getPreferredSize().width;
+        if (columns > 0 && usedWidth + w + minHorizontalGap > availableWidth) {
+          // The components wrap, so expand the gaps of the first row
+          int componentsWidth = usedWidth - minHorizontalGap * (columns + 1);
+          gap = Math.max(minHorizontalGap, (availableWidth - componentsWidth) / (columns + 1));
           break;
         }
-        width -= d.width + fixedHorizGap;
+        usedWidth += w + minHorizontalGap;
+        columns++;
       }
     }
-    return fixedHorizGap + (columns == 0 ? 0 : width / columns);
+    return gap;
   }
 
   @Override public void layoutContainer(Container target) {
-    setHgap(getPreferredHorizontalGap(target));
+    setHgap(getPreferredHorizontalGap(target, target.getWidth()));
     super.layoutContainer(target);
   }
 
   @SuppressWarnings("PMD.AvoidSynchronizedStatement")
   @Override public Dimension preferredLayoutSize(Container target) {
-    Dimension dim = super.preferredLayoutSize(target);
     synchronized (target.getTreeLock()) {
-      if (target.getParent() instanceof JViewport) {
-        dim.width = target.getParent().getBounds().width;
-        for (int i = 0; i < target.getComponentCount(); i++) {
-          Component m = target.getComponent(i);
-          if (m.isVisible()) {
-            Dimension d = m.getPreferredSize();
-            dim.height = Math.max(dim.height, d.height + m.getY());
-          }
-        }
-      }
-      return dim;
+      Container parent = target.getParent();
+      return parent instanceof JViewport
+          ? getWrappedLayoutSize(target, parent.getWidth())
+          : super.preferredLayoutSize(target);
     }
+  }
+
+  // Calculate the wrapped height for the viewport width in the same way as
+  // FlowLayout#layoutContainer(...), instead of using the positions of the
+  // previous layout, which are stale after resizing.
+  private Dimension getWrappedLayoutSize(Container target, int width) {
+    int hgap = getPreferredHorizontalGap(target, width);
+    int vgap = getVgap();
+    Insets insets = target.getInsets();
+    int maxWidth = width - insets.left - insets.right - hgap * 2;
+    int height = insets.top + insets.bottom + vgap;
+    int x = 0;
+    int rowHeight = 0;
+    for (Component c : target.getComponents()) {
+      if (c.isVisible()) {
+        Dimension d = c.getPreferredSize();
+        if (x > 0 && x + d.width > maxWidth) {
+          height += rowHeight + vgap;
+          x = 0;
+          rowHeight = 0;
+        }
+        x += (x > 0 ? hgap : 0) + d.width;
+        rowHeight = Math.max(rowHeight, d.height);
+      }
+    }
+    if (rowHeight > 0) {
+      height += rowHeight + vgap;
+    }
+    return new Dimension(width, height);
   }
 }
 
