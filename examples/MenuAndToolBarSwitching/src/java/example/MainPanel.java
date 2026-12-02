@@ -13,13 +13,14 @@ import javax.swing.event.PopupMenuEvent;
 import javax.swing.event.PopupMenuListener;
 
 public final class MainPanel extends JPanel {
+  private final JMenuBar mainMenuBar = createMenuBar();
+  private final JMenuBar wrappingMenuBar = new JMenuBar();
+
   private MainPanel() {
     super(new BorderLayout());
-    JMenuBar mainMenuBar = makeMenuBar();
-    JButton button = makeHamburgerMenuButton(mainMenuBar);
-    JMenuBar wrappingMenuBar = new JMenuBar();
-    wrappingMenuBar.add(makeToolBar(button));
-    EventQueue.invokeLater(() -> getRootPane().setJMenuBar(wrappingMenuBar));
+    JButton button = createHamburgerMenuButton(mainMenuBar);
+    wrappingMenuBar.add(createToolBar(button));
+    EventQueue.invokeLater(() -> switchMenuBar(wrappingMenuBar));
 
     PopupMenuListener switchHandler = new PopupMenuListener() {
       @Override public void popupMenuWillBecomeVisible(PopupMenuEvent e) {
@@ -29,13 +30,13 @@ public final class MainPanel extends JPanel {
       @Override public void popupMenuWillBecomeInvisible(PopupMenuEvent e) {
         EventQueue.invokeLater(() -> {
           if (MenuSelectionManager.defaultManager().getSelectedPath().length == 0) {
-            getRootPane().setJMenuBar(wrappingMenuBar);
+            switchMenuBar(wrappingMenuBar);
           }
         });
       }
 
       @Override public void popupMenuCanceled(PopupMenuEvent e) {
-        EventQueue.invokeLater(() -> getRootPane().setJMenuBar(wrappingMenuBar));
+        EventQueue.invokeLater(() -> switchMenuBar(wrappingMenuBar));
       }
     };
     // Keep the JPopupMenu open when its top-level JMenu is pressed again
@@ -56,7 +57,33 @@ public final class MainPanel extends JPanel {
     setPreferredSize(new Dimension(320, 240));
   }
 
-  private JButton makeHamburgerMenuButton(JMenuBar menuBar) {
+  @Override public void updateUI() {
+    super.updateUI();
+    // The JMenuBar that is not currently set on the JRootPane is outside the
+    // component tree, so SwingUtilities.updateComponentTreeUI(...) does not reach it.
+    // JRootPane#setJMenuBar(...) only calls JMenuBar#updateUI() and does not update
+    // its JMenus and their JPopupMenus, so update the detached JMenuBar here.
+    // These fields are still null when called from the JPanel constructor.
+    updateDetachedMenuBarUI(mainMenuBar);
+    updateDetachedMenuBarUI(wrappingMenuBar);
+  }
+
+  private static void updateDetachedMenuBarUI(JMenuBar menuBar) {
+    if (menuBar != null && menuBar.getParent() == null) {
+      SwingUtilities.updateComponentTreeUI(menuBar);
+    }
+  }
+
+  private void switchMenuBar(JMenuBar menuBar) {
+    JRootPane rootPane = getRootPane();
+    rootPane.setJMenuBar(menuBar);
+    // JRootPane#setJMenuBar(...) only replaces the child component,
+    // so the layout must be revalidated to resize the new JMenuBar
+    rootPane.revalidate();
+    rootPane.repaint();
+  }
+
+  private JButton createHamburgerMenuButton(JMenuBar menuBar) {
     JButton button = new JButton("Ξ") {
       @Override public Dimension getPreferredSize() {
         Dimension d = super.getPreferredSize();
@@ -72,8 +99,7 @@ public final class MainPanel extends JPanel {
       }
     };
     button.addActionListener(e -> {
-      getRootPane().setJMenuBar(menuBar);
-      getRootPane().revalidate();
+      switchMenuBar(menuBar);
       EventQueue.invokeLater(() -> menuBar.getMenu(0).doClick());
     });
     button.setMnemonic('\\');
@@ -81,7 +107,7 @@ public final class MainPanel extends JPanel {
     return button;
   }
 
-  private static JToolBar makeToolBar(JButton button) {
+  private static JToolBar createToolBar(JButton button) {
     JToolBar toolBar = new JToolBar();
     toolBar.setFloatable(false);
     toolBar.setOpaque(false);
@@ -94,17 +120,17 @@ public final class MainPanel extends JPanel {
     return toolBar;
   }
 
-  private static JMenuBar makeMenuBar() {
+  private static JMenuBar createMenuBar() {
     JMenuBar menuBar = new JMenuBar();
-    menuBar.add(makeMenu("JMenu1"));
-    menuBar.add(makeMenu("JMenu2"));
-    menuBar.add(makeMenu("JMenu3"));
-    menuBar.add(makeMenu("JMenu4"));
-    menuBar.add(makeMenu("JMenu5"));
+    menuBar.add(createMenu("JMenu1"));
+    menuBar.add(createMenu("JMenu2"));
+    menuBar.add(createMenu("JMenu3"));
+    menuBar.add(createMenu("JMenu4"));
+    menuBar.add(createMenu("JMenu5"));
     return menuBar;
   }
 
-  private static JMenu makeMenu(String title) {
+  private static JMenu createMenu(String title) {
     JMenu menu = new JMenu(title);
     menu.add("1");
     menu.add("22");
