@@ -177,8 +177,9 @@ class RolloverLayerUI extends LayerUI<JScrollPane> {
   private Rectangle getHighlightBounds(JList<?> list) {
     Rectangle r = list.getCellBounds(rolloverIndex, rolloverIndex);
     if (r != null) {
-      // The JList always tracks the viewport width (HORIZONTAL_SCROLLBAR_NEVER)
-      r.width = list.getWidth() - button.getPreferredSize().width;
+      // The JList can be wider than the viewport when its items are long
+      // (HORIZONTAL_SCROLLBAR_NEVER), so use the visible width instead of getWidth()
+      r.width = list.getVisibleRect().width - button.getPreferredSize().width;
     }
     return r;
   }
@@ -208,7 +209,7 @@ class RolloverLayerUI extends LayerUI<JScrollPane> {
     // #30 ThreeDotsMenuButton: If you scroll too fast, multiple layers will be displayed
     Rectangle r = list.getCellBounds(rolloverIndex, rolloverIndex);
     if (r != null) {
-      r.width = list.getWidth();
+      r.width = list.getVisibleRect().width;
       r.grow(0, r.height);
       Rectangle prevBounds = list.getCellBounds(prev, prev);
       list.repaint(prevBounds == null ? r : r.union(prevBounds));
