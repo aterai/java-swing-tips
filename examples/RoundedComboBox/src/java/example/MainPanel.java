@@ -25,21 +25,21 @@ import javax.swing.plaf.metal.MetalComboBoxUI;
 public final class MainPanel extends JPanel {
   public static final Color BACKGROUND = Color.BLACK; // RED;
   public static final Color FOREGROUND = Color.WHITE; // YELLOW;
-  public static final Color SELECTION_FGC = Color.CYAN;
+  public static final Color SELECTION_COLOR = Color.CYAN;
 
   private MainPanel() {
     super(new BorderLayout());
-    Container box0 = createBox0();
-    Container box1 = createBox1();
+    Container windowsBox = createWindowsBox();
+    Container basicBox = createBasicBox();
 
     JTabbedPane tabs = new JTabbedPane();
-    tabs.addTab("Basic, Metal", SwingUtils.createTitledPanel(null, box1, BACKGROUND));
-    tabs.addTab("Windows", SwingUtils.createTitledPanel(null, box0, null));
+    tabs.addTab("Basic, Metal", SwingUtils.createTitledPanel(null, basicBox, BACKGROUND));
+    tabs.addTab("Windows", SwingUtils.createTitledPanel(null, windowsBox, null));
 
     JCheckBox check = new JCheckBox("editable");
     check.addActionListener(e -> {
       boolean flag = ((JCheckBox) e.getSource()).isSelected();
-      Stream.of(box1, box0)
+      Stream.of(basicBox, windowsBox)
           .flatMap(SwingUtils::descendants)
           .filter(JComboBox.class::isInstance)
           .map(JComboBox.class::cast)
@@ -62,7 +62,7 @@ public final class MainPanel extends JPanel {
     };
   }
 
-  private static Container createBox0() {
+  private static Container createWindowsBox() {
     Box box = Box.createVerticalBox();
     box.setBorder(BorderFactory.createEmptyBorder(5, 5, 5, 5));
 
@@ -82,11 +82,7 @@ public final class MainPanel extends JPanel {
         if (getUI() instanceof WindowsComboBoxUI) {
           setUI(new WindowsComboBoxUI() {
             @Override protected JButton createArrowButton() {
-              JButton b = new JButton(new ArrowIcon(Color.BLACK, Color.BLUE));
-              b.setContentAreaFilled(false);
-              b.setFocusPainted(false);
-              b.setBorder(BorderFactory.createEmptyBorder());
-              return b;
+              return makeArrowButton(new ArrowIcon(Color.BLACK, Color.BLUE));
             }
           });
         }
@@ -98,7 +94,7 @@ public final class MainPanel extends JPanel {
     return box;
   }
 
-  private static Container createBox1() {
+  private static Container createBasicBox() {
     Box box = Box.createVerticalBox();
     box.setBorder(BorderFactory.createEmptyBorder(5, 5, 5, 5));
     // UIManager.put("TitledBorder.titleColor", FOREGROUND);
@@ -106,7 +102,7 @@ public final class MainPanel extends JPanel {
 
     UIManager.put("ComboBox.foreground", FOREGROUND);
     UIManager.put("ComboBox.background", BACKGROUND);
-    UIManager.put("ComboBox.selectionForeground", SELECTION_FGC);
+    UIManager.put("ComboBox.selectionForeground", SELECTION_COLOR);
     UIManager.put("ComboBox.selectionBackground", BACKGROUND);
 
     UIManager.put("ComboBox.buttonDarkShadow", BACKGROUND);
@@ -121,7 +117,11 @@ public final class MainPanel extends JPanel {
     JComboBox<String> combo0 = new JComboBox<String>(createModel()) {
       @Override public void updateUI() {
         super.updateUI();
+        // Clear the EmptyBorder set by WindowsComboBoxUI (XP style) so that
+        // installBorder() applies the ComboBox.border of UIManager
+        setBorder(null);
         setUI(new MetalComboBoxUI());
+        // The first accessible child of a JComboBox is its ComboPopup
         Object o = getAccessibleContext().getAccessibleChild(0);
         ((JComponent) o).setBorder(BorderFactory.createMatteBorder(0, 1, 1, 1, FOREGROUND));
       }
@@ -132,7 +132,11 @@ public final class MainPanel extends JPanel {
     JComboBox<String> combo1 = new JComboBox<String>(createModel()) {
       @Override public void updateUI() {
         super.updateUI();
+        // Clear the EmptyBorder set by WindowsComboBoxUI (XP style) so that
+        // installBorder() applies the ComboBox.border of UIManager
+        setBorder(null);
         setUI(new BasicComboBoxUI());
+        // The first accessible child of a JComboBox is its ComboPopup
         Object o = getAccessibleContext().getAccessibleChild(0);
         ((JComponent) o).setBorder(BorderFactory.createMatteBorder(0, 1, 1, 1, FOREGROUND));
       }
@@ -140,21 +144,20 @@ public final class MainPanel extends JPanel {
     box.add(SwingUtils.createTitledPanel("BasicComboBoxUI:", combo1, BACKGROUND));
     box.add(Box.createVerticalStrut(10));
 
-    UIManager.put("ComboBox.border", new KamabokoBorder());
     JComboBox<String> combo2 = new JComboBox<String>(createModel()) {
       private transient MouseAdapter handler;
       @Override public void updateUI() {
         removeMouseListener(handler);
         super.updateUI();
+        // Clear the EmptyBorder set by WindowsComboBoxUI (XP style) so that
+        // installBorder() applies the ComboBox.border of UIManager
+        setBorder(null);
         setUI(new BasicComboBoxUI() {
           @Override protected JButton createArrowButton() {
-            JButton b = new JButton(new ArrowIcon(BACKGROUND, FOREGROUND));
-            b.setContentAreaFilled(false);
-            b.setFocusPainted(false);
-            b.setBorder(BorderFactory.createEmptyBorder());
-            return b;
+            return makeArrowButton(new ArrowIcon(BACKGROUND, FOREGROUND));
           }
         });
+        // The first accessible child of a JComboBox is its ComboPopup
         Object o = getAccessibleContext().getAccessibleChild(0);
         ((JComponent) o).setBorder(BorderFactory.createMatteBorder(0, 1, 1, 1, FOREGROUND));
         handler = new ComboRolloverHandler();
@@ -164,6 +167,14 @@ public final class MainPanel extends JPanel {
     String title = "BasicComboBoxUI#createArrowButton():";
     box.add(SwingUtils.createTitledPanel(title, combo2, BACKGROUND));
     return box;
+  }
+
+  private static JButton makeArrowButton(Icon icon) {
+    JButton b = new JButton(icon);
+    b.setContentAreaFilled(false);
+    b.setFocusPainted(false);
+    b.setBorder(BorderFactory.createEmptyBorder());
+    return b;
   }
 
   public static void main(String[] args) {
@@ -214,11 +225,11 @@ class ComboRolloverHandler extends MouseAdapter {
 
 class ArrowIcon implements Icon {
   private final Color color;
-  private final Color rollover;
+  private final Color rolloverColor;
 
-  protected ArrowIcon(Color color, Color rollover) {
+  protected ArrowIcon(Color color, Color rolloverColor) {
     this.color = color;
-    this.rollover = rollover;
+    this.rolloverColor = rolloverColor;
   }
 
   @Override public void paintIcon(Component c, Graphics g, int x, int y) {
@@ -230,7 +241,7 @@ class ArrowIcon implements Icon {
       if (m.isPressed()) {
         shift = 1;
       } else {
-        g2.setPaint(m.isRollover() ? rollover : color);
+        g2.setPaint(m.isRollover() ? rolloverColor : color);
       }
     }
     g2.translate(x, y + shift);
@@ -250,17 +261,15 @@ class ArrowIcon implements Icon {
 }
 
 class RoundedCornerBorder extends AbstractBorder {
+  protected static final double ARC = 12d;
+
   @Override public void paintBorder(Component c, Graphics g, int x, int y, int width, int height) {
     Graphics2D g2 = (Graphics2D) g.create();
     g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-    int r = 12;
-    int w = width - 1;
-    int h = height - 1;
-
-    Area round = new Area(new RoundRectangle2D.Double(x, y, w, h, r, r));
-
+    Area round = new Area(createBorderShape(x, y, width - 1d, height - 1d));
     Container parent = c.getParent();
     if (Objects.nonNull(parent)) {
+      // Fill the area outside the rounded shape with the parent background
       g2.setPaint(parent.getBackground());
       Area corner = new Area(new Rectangle2D.Double(x, y, width, height));
       corner.subtract(round);
@@ -269,6 +278,10 @@ class RoundedCornerBorder extends AbstractBorder {
     g2.setPaint(c.getForeground());
     g2.draw(round);
     g2.dispose();
+  }
+
+  protected Shape createBorderShape(double x, double y, double w, double h) {
+    return new RoundRectangle2D.Double(x, y, w, h, ARC, ARC);
   }
 
   @Override public Insets getBorderInsets(Component c) {
@@ -282,14 +295,10 @@ class RoundedCornerBorder extends AbstractBorder {
 }
 
 class KamabokoBorder extends RoundedCornerBorder {
-  @Override public void paintBorder(Component c, Graphics g, int x, int y, int width, int height) {
-    Graphics2D g2 = (Graphics2D) g.create();
-    g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-    double r = 12d / 2d;
+  @Override protected Shape createBorderShape(double x, double y, double w, double h) {
+    double r = ARC / 2d;
+    // Control point offset to approximate a quarter circle with a cubic Bezier curve
     double rr = r * 4d * (Math.sqrt(2d) - 1d) / 3d; // = r * .5522;
-    double w = width - 1d;
-    double h = height - 1d;
-
     Path2D p = new Path2D.Double();
     p.moveTo(x, y + h);
     p.lineTo(x, y + r);
@@ -298,25 +307,7 @@ class KamabokoBorder extends RoundedCornerBorder {
     p.curveTo(x + w - r + rr, y, x + w, y + r - rr, x + w, y + r);
     p.lineTo(x + w, y + h);
     p.closePath();
-    Area round = new Area(p);
-
-    // Area round = new Area(new RoundRectangle2D.Double(x, y, w, h, r, r));
-    // Rectangle b = round.getBounds();
-    // b.setBounds(b.x, b.y + r, b.width, b.height - r);
-    // round.add(new Area(b));
-
-    Container parent = c.getParent();
-    if (Objects.nonNull(parent)) {
-      g2.setPaint(parent.getBackground());
-      Area corner = new Area(new Rectangle2D.Double(x, y, width, height));
-      corner.subtract(round);
-      g2.fill(corner);
-    }
-    // g2.setPaint(tp);
-    // g2.fill(round);
-    g2.setPaint(c.getForeground());
-    g2.draw(round);
-    g2.dispose();
+    return p;
   }
 }
 
