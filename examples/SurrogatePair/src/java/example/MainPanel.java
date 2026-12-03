@@ -5,15 +5,14 @@
 package example;
 
 import java.awt.*;
-import java.io.BufferedInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.InputStreamReader;
 import java.io.Reader;
-import java.net.URISyntaxException;
 import java.net.URL;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.Paths;
 import java.nio.file.StandardCopyOption;
 import java.util.logging.Logger;
 import javax.swing.*;
@@ -34,12 +33,14 @@ public final class MainPanel extends JPanel {
     ClassLoader cl = Thread.currentThread().getContextClassLoader();
     URL url = cl.getResource("example/SurrogatePair.html");
     if (url == null) {
-      editor1.setText(makeTestHtml());
+      editor1.setText(createTestHtml());
     } else {
-      try (Reader r = Files.newBufferedReader(Paths.get(url.toURI()))) {
-        editor1.read(r, "html");
-      } catch (IOException | URISyntaxException ex) {
-        editor1.setText(makeTestHtml());
+      // Read via URL#openStream() instead of Paths.get(url.toURI()),
+      // which throws FileSystemNotFoundException if the resource is inside a jar file
+      try (Reader reader = new InputStreamReader(url.openStream(), StandardCharsets.UTF_8)) {
+        editor1.read(reader, "html");
+      } catch (IOException ex) {
+        editor1.setText(createTestHtml());
       }
     }
 
@@ -50,18 +51,19 @@ public final class MainPanel extends JPanel {
     // editor2.setText("(𦹀) (𦹀)\n(𠮟) (𠮟)");
 
     JPanel p = new JPanel(new GridLayout(0, 1));
-    p.add(makeTitledPanel("Numeric character reference", editor1));
-    p.add(makeTitledPanel("Unicode escapes", editor2));
+    p.add(createTitledPanel("Numeric character reference", editor1));
+    p.add(createTitledPanel("Unicode escapes", editor2));
 
     JButton button = new JButton("browse: SurrogatePair.html");
     button.addActionListener(e -> browseCacheFile(url));
+    button.setEnabled(url != null && Desktop.isDesktopSupported());
 
     add(p);
     add(button, BorderLayout.SOUTH);
     setPreferredSize(new Dimension(320, 240));
   }
 
-  private String makeTestHtml() {
+  private static String createTestHtml() {
     String s1 = "&#xD85B;&#xDE40;";
     String s2 = "&#x26E40;";
     String s3 = "&#xD842;&#xDF9F;";
@@ -70,36 +72,18 @@ public final class MainPanel extends JPanel {
   }
 
   private static void browseCacheFile(URL url) {
-    if (Desktop.isDesktopSupported()) {
-      try (InputStream in = new BufferedInputStream(url.openStream())) {
-        Path path = Files.createTempFile("_tmp", ".html");
-        path.toFile().deleteOnExit();
-        Files.copy(in, path, StandardCopyOption.REPLACE_EXISTING);
-        Desktop.getDesktop().browse(path.toUri());
-      } catch (IOException ex) {
-        // ex.printStackTrace();
-        Toolkit.getDefaultToolkit().beep();
-      }
-      // try {
-      //   File tmp = File.createTempFile("_tmp", ".html");
-      //   tmp.deleteOnExit();
-      //   try (InputStream in = new BufferedInputStream(url.openStream());
-      //      OutputStream out = new BufferedOutputStream(new FileOutputStream(tmp))) {
-      //     byte buf[] = new byte[256];
-      //     int len;
-      //     while ((len = in.read(buf)) != -1) {
-      //       out.write(buf, 0, len);
-      //     }
-      //     out.flush();
-      //     Desktop.getDesktop().browse(tmp.toURI());
-      //   }
-      // } catch (IOException ex) {
-      //   ex.printStackTrace();
-      // }
+    // Copy the resource to a temporary file, since a browser cannot open a file inside a jar
+    try (InputStream in = url.openStream()) {
+      Path path = Files.createTempFile("_tmp", ".html");
+      path.toFile().deleteOnExit();
+      Files.copy(in, path, StandardCopyOption.REPLACE_EXISTING);
+      Desktop.getDesktop().browse(path.toUri());
+    } catch (IOException ex) {
+      Toolkit.getDefaultToolkit().beep();
     }
   }
 
-  private static Component makeTitledPanel(String title, Component c) {
+  private static Component createTitledPanel(String title, Component c) {
     JScrollPane scroll = new JScrollPane(c);
     scroll.setBorder(BorderFactory.createTitledBorder(title));
     return scroll;
