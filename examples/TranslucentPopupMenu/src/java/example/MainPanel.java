@@ -14,7 +14,7 @@ public final class MainPanel extends JPanel {
   private MainPanel() {
     super(new BorderLayout());
     JComponent tree = new JTree();
-    tree.setComponentPopupMenu(makePopupMenu());
+    tree.setComponentPopupMenu(createPopupMenu());
     add(new JScrollPane(tree));
     setPreferredSize(new Dimension(320, 240));
   }
@@ -23,11 +23,11 @@ public final class MainPanel extends JPanel {
   //   super.updateUI();
   //   if (Objects.nonNull(tree) && System.getProperty("java.version").startsWith("1.6.0")) {
   //     System.out.println("???: 1.6.0_xx bug??? remake JPopupMenu");
-  //     tree.setComponentPopupMenu(makePopupMenu());
+  //     tree.setComponentPopupMenu(createPopupMenu());
   //   }
   // }
 
-  private static JPopupMenu makePopupMenu() {
+  private static JPopupMenu createPopupMenu() {
     JPopupMenu popup = new TranslucentPopupMenu();
     popup.add("Undo");
     popup.add("Redo");
@@ -78,11 +78,13 @@ final class TranslucentPopupMenu extends JPopupMenu {
     }
   }
 
+  // JPopupMenu#addSeparator() calls add(Component), so the component must be
+  // actually added here, otherwise the separator is silently dropped.
   @Override public Component add(Component c) {
     if (c instanceof JComponent) {
       ((JComponent) c).setOpaque(false);
     }
-    return c;
+    return super.add(c);
   }
 
   @Override public JMenuItem add(JMenuItem menuItem) {
@@ -119,14 +121,14 @@ final class TranslucentPopupMenu extends JPopupMenu {
     g2.setPaint(POPUP_LEFT);
     g2.fillRect(0, 0, LEFT_WIDTH, getHeight());
     g2.setPaint(POPUP_BACK);
-    g2.fillRect(LEFT_WIDTH, 0, getWidth(), getHeight());
+    g2.fillRect(LEFT_WIDTH, 0, getWidth() - LEFT_WIDTH, getHeight());
     g2.dispose();
     // super.paintComponent(g);
   }
 
   private static boolean isTranslucencyCapable(JWindow window) {
     GraphicsConfiguration gc = window.getGraphicsConfiguration();
-    boolean isHeavyWeight = window.getType() == Window.Type.POPUP;
-    return gc != null && gc.isTranslucencyCapable() && isHeavyWeight;
+    boolean isPopupType = window.getType() == Window.Type.POPUP;
+    return isPopupType && gc != null && gc.isTranslucencyCapable();
   }
 }
