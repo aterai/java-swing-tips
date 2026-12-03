@@ -17,29 +17,27 @@ public final class MainPanel extends JPanel {
     JFileChooser fileChooser = new JFileChooser() {
       @Override public void approveSelection() {
         File file = getSelectedFile();
-        if (file.exists() && getDialogType() == SAVE_DIALOG) {
-          if (showConfirmDialog(file) == JOptionPane.YES_OPTION) {
-            super.approveSelection();
-          }
-        } else {
+        // Check the dialog type first to avoid an unnecessary file system access
+        boolean overwrite = getDialogType() == SAVE_DIALOG && file != null && file.exists();
+        if (!overwrite || showConfirmDialog(file) == JOptionPane.YES_OPTION) {
           super.approveSelection();
         }
       }
 
       private int showConfirmDialog(File file) {
-        String msg1 = file.getAbsolutePath() + " already exists.";
-        String msg2 = "Do you want to replace it?";
-        String m = "<html>" + msg1 + "<br>" + msg2;
-        String title = "Save As";
-        return JOptionPane.showConfirmDialog(this, m, title, JOptionPane.YES_NO_OPTION);
+        String message = String.format(
+            "<html>%s already exists.<br>Do you want to replace it?",
+            file.getAbsolutePath());
+        return JOptionPane.showConfirmDialog(
+            this, message, "Save As", JOptionPane.YES_NO_OPTION);
       }
     };
 
     JTextArea log = new JTextArea();
     JButton button = new JButton("Override JFileChooser#approveSelection()");
     button.addActionListener(e -> {
-      int ret = fileChooser.showSaveDialog(getRootPane());
-      if (ret == JFileChooser.APPROVE_OPTION) {
+      int result = fileChooser.showSaveDialog(getRootPane());
+      if (result == JFileChooser.APPROVE_OPTION) {
         File file = fileChooser.getSelectedFile();
         log.append(file + "\n");
       }
