@@ -19,7 +19,6 @@ import java.util.logging.Logger;
 import javax.imageio.ImageIO;
 import javax.swing.*;
 import javax.swing.border.Border;
-// import javax.swing.plaf.basic.BasicButtonUI;
 
 public final class MainPanel extends JPanel {
   private static final Paint TEXTURE = ImageUtils.createCheckerTexture();
@@ -28,8 +27,8 @@ public final class MainPanel extends JPanel {
     super();
     // ecqlipse 2 PNG by chrfb on DeviantArt
     // https://www.deviantart.com/chrfb/art/ecqlipse-2-PNG-59941546
-    String path1 = "example/RECYCLE BIN - EMPTY_16x16-32.png";
-    URL url = Thread.currentThread().getContextClassLoader().getResource(path1);
+    String path = "example/RECYCLE BIN - EMPTY_16x16-32.png";
+    URL url = Thread.currentThread().getContextClassLoader().getResource(path);
     add(createButton(createTitleWithIcon(url, "align=top", "top")));
     add(createButton(createTitleWithIcon(url, "align=middle", "middle")));
     add(createButton(createTitleWithIcon(url, "align=bottom", "bottom")));
@@ -38,13 +37,13 @@ public final class MainPanel extends JPanel {
     JLabel label = new JLabel("JLabel", icon, SwingConstants.CENTER);
     label.setForeground(Color.WHITE);
     label.setAlignmentX(CENTER_ALIGNMENT);
-    AbstractButton b = createButton("");
-    b.setAlignmentX(CENTER_ALIGNMENT);
+    AbstractButton button = createButton("");
+    button.setAlignmentX(CENTER_ALIGNMENT);
     JPanel p = new JPanel();
     p.setLayout(new OverlayLayout(p));
     p.setOpaque(false);
     p.add(label);
-    p.add(b);
+    p.add(button);
     add(p);
     add(createButton("☎ text"));
     add(new TranslucentButton("TranslucentButton", icon));
@@ -117,15 +116,11 @@ public final class MainPanel extends JPanel {
 }
 
 class TranslucentButton extends JButton {
-  private static final Color TL = new Color(1f, 1f, 1f, .2f);
-  private static final Color BR = new Color(0f, 0f, 0f, .4f);
-  private static final Color ST = new Color(1f, 1f, 1f, .2f);
-  private static final Color SB = new Color(1f, 1f, 1f, .1f);
-  private static final float R = 8f;
-
-  // protected TranslucentButton(String text) {
-  //   super(text);
-  // }
+  private static final Color DEFAULT_START = new Color(1f, 1f, 1f, .2f);
+  private static final Color DEFAULT_END = new Color(0f, 0f, 0f, .4f);
+  private static final Color ROLLOVER_START = new Color(1f, 1f, 1f, .2f);
+  private static final Color ROLLOVER_END = new Color(1f, 1f, 1f, .1f);
+  private static final float ARC = 8f;
 
   protected TranslucentButton(String text, Icon icon) {
     super(text, icon);
@@ -141,26 +136,25 @@ class TranslucentButton extends JButton {
   }
 
   @Override protected void paintComponent(Graphics g) {
-    float x = 0f;
-    float y = 0f;
     float w = getWidth();
     float h = getHeight();
     Graphics2D g2 = (Graphics2D) g.create();
     g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-    Shape area = new RoundRectangle2D.Float(x, y, w - 1f, h - 1f, R, R);
-    Color ssc = TL;
-    Color bgc = BR;
+    Shape area = new RoundRectangle2D.Float(0f, 0f, w - 1f, h - 1f, ARC, ARC);
+    Color startColor = DEFAULT_START;
+    Color endColor = DEFAULT_END;
     ButtonModel m = getModel();
     if (m.isPressed()) {
-      ssc = SB;
-      bgc = ST;
+      // reversed rollover gradient
+      startColor = ROLLOVER_END;
+      endColor = ROLLOVER_START;
     } else if (m.isRollover()) {
-      ssc = ST;
-      bgc = SB;
+      startColor = ROLLOVER_START;
+      endColor = ROLLOVER_END;
     }
-    g2.setPaint(new GradientPaint(x, y, ssc, x, y + h, bgc, true));
+    g2.setPaint(new GradientPaint(0f, 0f, startColor, 0f, h, endColor, true));
     g2.fill(area);
-    g2.setPaint(BR);
+    g2.setPaint(DEFAULT_END);
     g2.draw(area);
     g2.dispose();
     super.paintComponent(g);
@@ -168,11 +162,11 @@ class TranslucentButton extends JButton {
 }
 
 class TranslucentButtonIcon implements Icon {
-  private static final Color TL = new Color(1f, 1f, 1f, .2f);
-  private static final Color BR = new Color(0f, 0f, 0f, .4f);
-  private static final Color ST = new Color(1f, 1f, 1f, .2f);
-  private static final Color SB = new Color(1f, 1f, 1f, .1f);
-  private static final float R = 8f;
+  private static final Color DEFAULT_START = new Color(1f, 1f, 1f, .2f);
+  private static final Color DEFAULT_END = new Color(0f, 0f, 0f, .4f);
+  private static final Color ROLLOVER_START = new Color(1f, 1f, 1f, .2f);
+  private static final Color ROLLOVER_END = new Color(1f, 1f, 1f, .1f);
+  private static final float ARC = 8f;
   private int width;
   private int height;
 
@@ -190,26 +184,29 @@ class TranslucentButtonIcon implements Icon {
       Insets i = b.getInsets();
       int w = c.getWidth();
       int h = c.getHeight();
+      // Resize the icon to fill the button's content area (excluding insets)
       width = w - i.left - i.right;
       height = h - i.top - i.bottom;
       Graphics2D g2 = (Graphics2D) g.create();
       g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-      int fx = x - i.left;
-      int fy = y - i.top;
-      Shape area = new RoundRectangle2D.Float(fx, fy, w - 1f, h - 1f, R, R);
-      Color ssc = TL;
-      Color bgc = BR;
+      // Expand the painted area over the insets to cover the whole button
+      int ox = x - i.left;
+      int oy = y - i.top;
+      Shape area = new RoundRectangle2D.Float(ox, oy, w - 1f, h - 1f, ARC, ARC);
+      Color startColor = DEFAULT_START;
+      Color endColor = DEFAULT_END;
       ButtonModel m = b.getModel();
       if (m.isPressed()) {
-        ssc = SB;
-        bgc = ST;
+        // reversed rollover gradient
+        startColor = ROLLOVER_END;
+        endColor = ROLLOVER_START;
       } else if (m.isRollover()) {
-        ssc = ST;
-        bgc = SB;
+        startColor = ROLLOVER_START;
+        endColor = ROLLOVER_END;
       }
-      g2.setPaint(new GradientPaint(0f, 0f, ssc, 0f, h, bgc, true));
+      g2.setPaint(new GradientPaint(ox, oy, startColor, ox, oy + h, endColor, true));
       g2.fill(area);
-      g2.setPaint(BR);
+      g2.setPaint(DEFAULT_END);
       g2.draw(area);
       g2.dispose();
     }
