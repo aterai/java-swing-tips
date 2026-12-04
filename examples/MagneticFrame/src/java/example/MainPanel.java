@@ -26,12 +26,6 @@ public final class MainPanel extends JPanel {
     magneticFrame2.setLocation(50, 30);
     magneticFrame2.setVisible(true);
 
-    // BasicInternalFrameUI ui = (BasicInternalFrameUI) magneticFrame.getUI();
-    // Component north = ui.getNorthPane();
-    // MouseInputListener mml = new MagneticListener(magneticFrame);
-    // north.addMouseMotionListener(mml);
-    // north.addMouseListener(mml);
-
     add(desktop);
     setPreferredSize(new Dimension(320, 240));
   }
@@ -42,40 +36,6 @@ public final class MainPanel extends JPanel {
     frame.setSize(200, 100);
     return frame;
   }
-
-  // private class MagneticListener extends MouseAdapter {
-  //   private final JInternalFrame frame;
-  //   private final Point loc = new Point();
-  //   protected MagneticListener(JInternalFrame frame) {
-  //     super();
-  //     this.frame = frame;
-  //   }
-  //
-  //   @Override public void mousePressed(MouseEvent e) {
-  //     Point p1 = frame.getLocation();
-  //     Point p2 = SwingUtilities.convertPoint(frame, e.getPoint(), frame.getDesktopPane());
-  //     loc.setLocation(p2.x - p1.x, p2.y - p1.y);
-  //   }
-  //
-  //   @Override public void mouseDragged(MouseEvent e) {
-  //     JDesktopPane desktop = frame.getDesktopPane();
-  //     Point ep = e.getPoint();
-  //     Point pt = SwingUtilities.convertPoint(frame, ep.x - loc.x, ep.y - loc.y, desktop);
-  //     int e = pt.x;
-  //     int n = pt.y;
-  //     int w = desktop.getSize().width - frame.getSize().width - e;
-  //     int s = desktop.getSize().height - frame.getSize().height - n;
-  //     if (isNear(e) || isNear(n) || isNear(w) || isNear(s)) {
-  //       int x = (e < w) ? (isNear(e) ? 0 : e) : (isNear(w) ? w + e : e);
-  //       int y = (n < s) ? (isNear(n) ? 0 : n) : (isNear(s) ? s + n : n);
-  //       desktop.getDesktopManager().dragFrame(frame, x, y);
-  //     }
-  //   }
-  //
-  //   private boolean isNear(int c) {
-  //     return (Math.abs(c) < 10);
-  //   }
-  // }
 
   public static void main(String[] args) {
     EventQueue.invokeLater(MainPanel::createAndShowGui);
@@ -101,45 +61,35 @@ public final class MainPanel extends JPanel {
 }
 
 class MagneticDesktopManager extends DefaultDesktopManager {
+  private static final int SNAP_DISTANCE = 10;
+
   @Override public void dragFrame(JComponent frame, int x, int y) {
     Container c = SwingUtilities.getAncestorOfClass(JDesktopPane.class, frame);
     if (c instanceof JDesktopPane) {
-      JDesktopPane desktop = (JDesktopPane) c;
-      // int east = x;
-      // int north = y;
-      int w = desktop.getSize().width - frame.getSize().width - x;
-      int s = desktop.getSize().height - frame.getSize().height - y;
-      if (isNear(x) || isNear(y) || isNear(w) || isNear(s)) {
-        super.dragFrame(frame, getX(x, w), getY(y, s));
-      } else {
-        super.dragFrame(frame, x, y);
+      // the largest x and y at which the frame touches the right and bottom edges
+      int maxX = c.getWidth() - frame.getWidth();
+      int maxY = c.getHeight() - frame.getHeight();
+      super.dragFrame(frame, snap(x, maxX), snap(y, maxY));
+    } else {
+      super.dragFrame(frame, x, y);
+    }
+  }
+
+  // Snap the position to the nearer edge (0 or max) if the gap is small enough
+  private static int snap(int pos, int max) {
+    int gap = max - pos;
+    int v = pos;
+    if (pos < gap) {
+      if (isNear(pos)) {
+        v = 0;
       }
-    }
-  }
-
-  private static int getX(int east, int west) {
-    // return e < w ? isNear(e) ? 0 : e : isNear(w) ? w + e : e;
-    int v;
-    if (east < west) {
-      v = isNear(east) ? 0 : east;
-    } else {
-      v = isNear(west) ? west + east : east;
+    } else if (isNear(gap)) {
+      v = max;
     }
     return v;
   }
 
-  private static int getY(int north, int south) {
-    // return n < s ? isNear(n) ? 0 : n : isNear(s) ? s + n : n;
-    int v;
-    if (north < south) {
-      v = isNear(north) ? 0 : north;
-    } else {
-      v = isNear(south) ? south + north : north;
-    }
-    return v;
-  }
-
-  private static boolean isNear(int c) {
-    return Math.abs(c) < 10;
+  private static boolean isNear(int gap) {
+    return Math.abs(gap) < SNAP_DISTANCE;
   }
 }
