@@ -11,7 +11,6 @@ import java.awt.event.MouseEvent;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
-import java.util.concurrent.atomic.AtomicInteger;
 import java.util.logging.Logger;
 import javax.swing.*;
 import javax.swing.text.DefaultEditorKit;
@@ -20,20 +19,20 @@ import javax.swing.text.JTextComponent;
 public final class MainPanel extends JPanel {
   private MainPanel() {
     super(new BorderLayout());
-    JTextComponent textArea = makeTextArea();
+    JTextComponent textArea = createTextArea();
     MouseAdapter handler = new TextComponentMouseHandler(textArea);
     textArea.addMouseListener(handler);
     textArea.addMouseMotionListener(handler);
 
-    Component c1 = makeTitledPanel("Default", makeTextArea());
-    Component c2 = makeTitledPanel("MouseListener", textArea);
+    Component c1 = createTitledPanel("Default", createTextArea());
+    Component c2 = createTitledPanel("MouseListener", textArea);
     JSplitPane split = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, c1, c2);
     split.setResizeWeight(.5);
     add(split);
     setPreferredSize(new Dimension(320, 240));
   }
 
-  private static JTextComponent makeTextArea() {
+  private static JTextComponent createTextArea() {
     String txt = "AAA BBB CCC\nAAa bbb cCC aa1111111111111111 bb2 cc3\naa bb cc\n11 22 33";
     JTextArea textArea = new JTextArea(txt);
     textArea.setLineWrap(true);
@@ -41,7 +40,7 @@ public final class MainPanel extends JPanel {
     return textArea;
   }
 
-  private static Component makeTitledPanel(String title, Component c) {
+  private static Component createTitledPanel(String title, Component c) {
     JPanel p = new JPanel(new BorderLayout());
     p.add(new JLabel(title), BorderLayout.NORTH);
     p.add(new JScrollPane(c));
@@ -71,32 +70,37 @@ public final class MainPanel extends JPanel {
 }
 
 class TextComponentMouseHandler extends MouseAdapter {
-  private final AtomicInteger count = new AtomicInteger(0);
-  private final Timer holdTimer = new Timer(1000, null);
-  private final List<String> list = Arrays.asList(
+  private static final List<String> SELECT_ACTIONS = Arrays.asList(
       DefaultEditorKit.selectWordAction,
       DefaultEditorKit.selectLineAction,
       DefaultEditorKit.selectParagraphAction,
       DefaultEditorKit.selectAllAction);
+  private final Timer holdTimer = new Timer(1000, null);
+  // Only accessed on the EDT (mouse events and Swing Timer), so no synchronization is needed
+  private int selectionLevel;
 
-  protected TextComponentMouseHandler(JTextComponent textArea) {
+  /* default */ TextComponentMouseHandler(JTextComponent textArea) {
     super();
     holdTimer.setInitialDelay(500);
-    holdTimer.addActionListener(e -> expandSelection(textArea, e));
+    holdTimer.addActionListener(e -> expandSelection(textArea));
   }
 
-  private void expandSelection(JTextComponent textArea, ActionEvent e) {
-    Timer timer = (Timer) e.getSource();
-    if (timer.isRunning()) {
-      int i = count.getAndIncrement();
-      if (i < list.size()) {
-        String cmd = list.get(i);
-        textArea.getActionMap().get(cmd).actionPerformed(e);
-      } else {
-        timer.stop();
-        count.set(0);
-      }
+  private void expandSelection(JTextComponent textArea) {
+    if (selectionLevel < SELECT_ACTIONS.size()) {
+      String cmd = SELECT_ACTIONS.get(selectionLevel);
+      selectionLevel++;
+      // Use the text component as the event source so that TextAction#getTextComponent(...)
+      // does not fall back to the focused component
+      ActionEvent ev = new ActionEvent(textArea, ActionEvent.ACTION_PERFORMED, cmd);
+      textArea.getActionMap().get(cmd).actionPerformed(ev);
+    } else {
+      stopHoldTimer();
     }
+  }
+
+  private void stopHoldTimer() {
+    holdTimer.stop();
+    selectionLevel = 0;
   }
 
   @Override public void mousePressed(MouseEvent e) {
@@ -118,12 +122,11 @@ class TextComponentMouseHandler extends MouseAdapter {
   }
 
   @Override public void mouseReleased(MouseEvent e) {
-    holdTimer.stop();
-    count.set(0);
+    stopHoldTimer();
   }
 
   @Override public void mouseDragged(MouseEvent e) {
-    mouseReleased(e);
+    stopHoldTimer();
   }
 }
 
