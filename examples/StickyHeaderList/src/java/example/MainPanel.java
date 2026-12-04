@@ -5,8 +5,6 @@
 package example;
 
 import java.awt.*;
-import java.awt.event.MouseEvent;
-import java.awt.event.MouseWheelEvent;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.logging.Logger;
@@ -19,13 +17,13 @@ public final class MainPanel extends JPanel {
     super(new GridLayout(1, 2));
     UIManager.put("ScrollBar.minimumThumbSize", new Dimension(12, 20));
     UIManager.put("List.lockToPositionOnScroll", false);
-    ListModel<String> model = makeModel();
-    add(makeScrollPane(makeList(model)));
-    add(new JLayer<>(makeScrollPane(makeList(model)), new StickyLayerUI()));
+    ListModel<String> model = createModel();
+    add(createScrollPane(createList(model)));
+    add(new JLayer<>(createScrollPane(createList(model)), new StickyLayerUI()));
     setPreferredSize(new Dimension(320, 240));
   }
 
-  private static ListModel<String> makeModel() {
+  private static ListModel<String> createModel() {
     DefaultListModel<String> model = new DefaultListModel<>();
     for (int i = 0; i < 100; i++) {
       String indent = i % 10 == 0 ? "" : "    ";
@@ -35,13 +33,13 @@ public final class MainPanel extends JPanel {
     return model;
   }
 
-  private static Component makeList(ListModel<String> m) {
+  private static Component createList(ListModel<String> m) {
     JList<String> list = new JList<>(m);
     list.setFixedCellHeight(32);
     return list;
   }
 
-  private static JScrollPane makeScrollPane(Component c) {
+  private static JScrollPane createScrollPane(Component c) {
     return new JScrollPane(c) {
       @Override public void updateUI() {
         super.updateUI();
@@ -76,94 +74,65 @@ public final class MainPanel extends JPanel {
 
 class StickyLayerUI extends LayerUI<JScrollPane> {
   private final JPanel renderer = new JPanel();
-  private int currentHeaderIdx = -1;
-  private int nextHeaderIdx = -1;
 
-  @Override public void installUI(JComponent c) {
-    super.installUI(c);
-    if (c instanceof JLayer) {
-      ((JLayer<?>) c).setLayerEventMask(
-          AWTEvent.MOUSE_WHEEL_EVENT_MASK | AWTEvent.MOUSE_MOTION_EVENT_MASK);
-    }
-  }
-
-  @Override public void uninstallUI(JComponent c) {
-    if (c instanceof JLayer) {
-      ((JLayer<?>) c).setLayerEventMask(0);
-    }
-    super.uninstallUI(c);
-  }
-
-  @Override protected void processMouseMotionEvent(MouseEvent e, JLayer<? extends JScrollPane> l) {
-    super.processMouseMotionEvent(e, l);
-    Component c = l.getView().getViewport().getView();
-    if (e.getID() == MouseEvent.MOUSE_DRAGGED && c instanceof JList) {
-      update((JList<?>) c);
-    }
-  }
-
-  @Override protected void processMouseWheelEvent(MouseWheelEvent e, JLayer<? extends JScrollPane> l) {
-    super.processMouseWheelEvent(e, l);
-    Component c = l.getView().getViewport().getView();
-    if (c instanceof JList) {
-      update((JList<?>) c);
-    }
-  }
-
-  private void update(JList<?> list) {
-    int idx = list.getFirstVisibleIndex();
-    if (idx >= 0) {
-      currentHeaderIdx = getHeaderIndex1(list, idx);
-      nextHeaderIdx = getNextHeaderIndex1(list, idx);
-    } else {
-      currentHeaderIdx = -1;
-      nextHeaderIdx = -1;
-    }
-  }
-
+  // The header indices are computed while painting, so the sticky header
+  // stays in sync with every kind of scrolling (mouse wheel, scroll bar,
+  // keyboard, etc.) without listening to the mouse events.
   @Override public void paint(Graphics g, JComponent c) {
     super.paint(g, c);
     JList<?> list = getList(c);
-    if (list != null && currentHeaderIdx >= 0) {
-      JScrollPane scroll = (JScrollPane) ((JLayer<?>) c).getView();
-      Rectangle headerRect = scroll.getViewport().getBounds();
-      headerRect.height = list.getFixedCellHeight();
-      Graphics2D g2 = (Graphics2D) g.create();
-      int firstVisibleIdx = list.getFirstVisibleIndex();
-      if (firstVisibleIdx + 1 == nextHeaderIdx) {
-        Dimension d = headerRect.getSize();
-        Component c1 = getComponent(list, currentHeaderIdx);
-        Rectangle r1 = getHeaderRect(list, firstVisibleIdx, c, d);
-        SwingUtilities.paintComponent(g2, c1, renderer, r1);
-        Component c2 = getComponent(list, nextHeaderIdx);
-        Rectangle r2 = getHeaderRect(list, nextHeaderIdx, c, d);
-        SwingUtilities.paintComponent(g2, c2, renderer, r2);
-      } else {
-        int idx = firstVisibleIdx == nextHeaderIdx ? nextHeaderIdx : currentHeaderIdx;
-        Component c1 = getComponent(list, idx);
-        SwingUtilities.paintComponent(g2, c1, renderer, headerRect);
+    int firstVisibleIdx = list == null ? -1 : list.getFirstVisibleIndex();
+    if (firstVisibleIdx >= 0) {
+      int headerIdx = getHeaderIndex(list, firstVisibleIdx);
+      int nextHeaderIdx = getNextHeaderIndex(list, firstVisibleIdx);
+      JViewport viewport = list.getParent() instanceof JViewport
+          ? (JViewport) list.getParent() : null;
+      if (headerIdx >= 0 && viewport != null) {
+        paintHeader(g, c, list, viewport, headerIdx, nextHeaderIdx, firstVisibleIdx);
       }
-      g2.dispose();
     }
+  }
+
+  private void paintHeader(
+      Graphics g, JComponent c, JList<?> list, JViewport viewport,
+      int headerIdx, int nextHeaderIdx, int firstVisibleIdx) {
+    Rectangle headerRect = SwingUtilities.convertRectangle(
+        viewport.getParent(), viewport.getBounds(), c);
+    headerRect.height = list.getFixedCellHeight();
+    Graphics2D g2 = (Graphics2D) g.create();
+    if (firstVisibleIdx + 1 == nextHeaderIdx) {
+      // The next header is pushing the current header out of the viewport,
+      // so paint both headers at the positions of their cells.
+      Dimension d = headerRect.getSize();
+      Component c1 = getHeaderComponent(list, headerIdx);
+      Rectangle r1 = getHeaderRect(list, firstVisibleIdx, c, d);
+      SwingUtilities.paintComponent(g2, c1, renderer, r1);
+      Component c2 = getHeaderComponent(list, nextHeaderIdx);
+      Rectangle r2 = getHeaderRect(list, nextHeaderIdx, c, d);
+      SwingUtilities.paintComponent(g2, c2, renderer, r2);
+    } else {
+      Component c1 = getHeaderComponent(list, headerIdx);
+      SwingUtilities.paintComponent(g2, c1, renderer, headerRect);
+    }
+    g2.dispose();
   }
 
   private static JList<?> getList(JComponent layer) {
-    JList<?> list = null;
+    Component c = null;
     if (layer instanceof JLayer) {
       JScrollPane scroll = (JScrollPane) ((JLayer<?>) layer).getView();
-      Component view = scroll.getViewport().getView();
-      if (view instanceof JList) {
-        list = (JList<?>) view;
-      }
+      c = scroll.getViewport().getView();
     }
-    return list;
+    return c instanceof JList ? (JList<?>) c : null;
   }
 
-  private static int getHeaderIndex1(JList<?> list, int start) {
+  // JList#getNextMatch(...) also checks the start index itself,
+  // so a header row that is the first visible row is its own header.
+  private static int getHeaderIndex(JList<?> list, int start) {
     return list.getNextMatch("0", start, Position.Bias.Backward);
   }
 
-  private static int getNextHeaderIndex1(JList<?> list, int start) {
+  private static int getNextHeaderIndex(JList<?> list, int start) {
     return list.getNextMatch("0", start, Position.Bias.Forward);
   }
 
@@ -173,7 +142,7 @@ class StickyLayerUI extends LayerUI<JScrollPane> {
     return r;
   }
 
-  private static <E> Component getComponent(JList<E> list, int idx) {
+  private static <E> Component getHeaderComponent(JList<E> list, int idx) {
     E value = list.getModel().getElementAt(idx);
     ListCellRenderer<? super E> r = list.getCellRenderer();
     Component c = r.getListCellRendererComponent(list, value, idx, false, false);
