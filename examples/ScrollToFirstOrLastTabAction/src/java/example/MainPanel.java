@@ -53,47 +53,46 @@ public final class MainPanel extends JPanel {
 }
 
 class ScrollTabsAction extends AbstractAction {
+  private static final String FORWARD = "scrollTabsForwardAction";
   private final JTabbedPane tabbedPane;
   private final transient Action action;
-  private final int index;
+  private final boolean forward;
 
   protected ScrollTabsAction(JTabbedPane tabbedPane, Action action) {
     super();
     this.tabbedPane = tabbedPane;
     this.action = action;
-    Object name = action.getValue(NAME);
-    String forward = "scrollTabsForwardAction";
-    this.index = Objects.equals(name, forward) ? tabbedPane.getTabCount() - 1 : 0;
+    this.forward = Objects.equals(action.getValue(NAME), FORWARD);
   }
 
   @Override public void actionPerformed(ActionEvent e) {
     if (action != null && action.isEnabled()) {
       boolean isCtrlDown = (e.getModifiers() & ActionEvent.CTRL_MASK) != 0;
-      if (isCtrlDown) {
-        scrollTabAt(tabbedPane, index);
+      int tabCount = tabbedPane.getTabCount();
+      if (isCtrlDown && tabCount > 0) {
+        // Resolve the last index at the time of the action,
+        // since tabs may have been added or removed after construction
+        scrollTabAt(tabbedPane, forward ? tabCount - 1 : 0);
       } else {
-        action.actionPerformed(new ActionEvent(tabbedPane,
-            ActionEvent.ACTION_PERFORMED, null,
-            e.getWhen(), e.getModifiers()));
+        // The source of this event is already the JTabbedPane
+        // (see BasicTabbedPaneUI.ScrollableTabSupport#actionPerformed)
+        action.actionPerformed(e);
       }
     }
   }
 
   public static void scrollTabAt(JTabbedPane tabbedPane, int index) {
-    Component cmp = null;
     for (Component c : tabbedPane.getComponents()) {
-      if (Objects.equals("TabbedPane.scrollableViewport", c.getName())) {
-        cmp = c;
+      if (c instanceof JViewport
+          && Objects.equals("TabbedPane.scrollableViewport", c.getName())) {
+        Rectangle r = tabbedPane.getBoundsAt(index);
+        // Expand the tab bounds horizontally to the width of the JTabbedPane
+        // so that the target tab is scrolled as close to the center as possible
+        int gw = (tabbedPane.getWidth() - r.width) / 2;
+        r.grow(gw, 0);
+        ((JViewport) c).scrollRectToVisible(r);
         break;
       }
-    }
-    if (cmp instanceof JViewport) {
-      JViewport viewport = (JViewport) cmp;
-      Dimension d = tabbedPane.getSize();
-      Rectangle r = tabbedPane.getBoundsAt(index);
-      int gw = (d.width - r.width) / 2;
-      r.grow(gw, 0);
-      viewport.scrollRectToVisible(r);
     }
   }
 }
