@@ -46,9 +46,9 @@ public final class MainPanel extends JPanel {
       @Override public void paintBorder(Component c, Graphics g, int x, int y, int width, int height) {
         Graphics2D g2 = (Graphics2D) g.create();
         g2.setPaint(Color.WHITE);
-        Area area = new Area(new Rectangle(x, y, width, 16));
-        area.subtract(new Area(SwingUtilities.calculateInnerArea(p3, null)));
-        g2.fill(area);
+        // The top inset includes the title height, so filling it paints
+        // only the top edge of the border, not the inner area
+        g2.fillRect(x, y, width, getBorderInsets(c).top);
         g2.dispose();
         super.paintBorder(c, g, x, y, width, height);
       }
@@ -59,9 +59,7 @@ public final class MainPanel extends JPanel {
     });
     add(p3);
 
-    JPanel p = new JPanel();
-    JPanel p4 = makeLabelTitledBorderPanel("OverlayLayout + JLabel", p);
-    add(p4);
+    add(createLabelTitledBorderPanel("OverlayLayout + JLabel", new JPanel()));
 
     setBorder(BorderFactory.createEmptyBorder(5, 5, 5, 5));
     // setBackground(new Color(0xEE_EE_FF));
@@ -75,7 +73,7 @@ public final class MainPanel extends JPanel {
     return c;
   }
 
-  public static JPanel makeLabelTitledBorderPanel(String title, JPanel p) {
+  public static JPanel createLabelTitledBorderPanel(String title, JPanel p) {
     JLabel label = new JLabel(title, SwingConstants.LEADING);
     label.setBorder(BorderFactory.createEmptyBorder(2, 4, 2, 4));
     label.setOpaque(true);
