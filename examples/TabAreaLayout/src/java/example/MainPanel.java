@@ -5,7 +5,6 @@
 package example;
 
 import java.awt.*;
-import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
@@ -83,44 +82,41 @@ public final class MainPanel extends JPanel {
     return p;
   }
 
-  private static Insets getButtonPadding(ClippedTitleTabbedPane tabs, int buttonSize) {
+  private static Insets getButtonPadding(JTabbedPane tabs, int buttonSize) {
     Insets ti = TabbedPaneUtils.getTabInsets(tabs);
     Insets ai = TabbedPaneUtils.getTabAreaInsets(tabs);
-    // Dimension d = button.getPreferredSize();
     FontMetrics fm = tabs.getFontMetrics(tabs.getFont());
-    int tih = buttonSize - fm.getHeight() - ti.top - ti.bottom - ai.bottom;
-    return new Insets(Math.max(ai.top, tih), ai.left, ai.bottom, ai.left + buttonSize);
+    // Enlarge the top inset so that the tab area is at least as high as the button
+    int top = buttonSize - fm.getHeight() - ti.top - ti.bottom - ai.bottom;
+    // Reserve space for the button at the right edge of the tab area
+    return new Insets(Math.max(ai.top, top), ai.left, ai.bottom, ai.left + buttonSize);
   }
 
-  private JButton createDropdownButton(JTabbedPane tabs, int buttonSize) {
-    JButton button = new DropdownButton("⊽") {
+  private static JButton createDropdownButton(JTabbedPane tabs, int buttonSize) {
+    DropdownButton button = new DropdownButton("⊽") {
       @Override public Dimension getPreferredSize() {
         Dimension d = super.getPreferredSize();
         d.width = buttonSize;
         return d;
       }
     };
-    button.addActionListener(e -> showPopup(tabs, e));
+    button.addActionListener(e -> button.showPopup(createTabListPopup(tabs)));
     return button;
   }
 
-  private void showPopup(JTabbedPane tabs, ActionEvent e) {
-    JButton b = (JButton) e.getSource();
-    Point p = b.getLocation();
+  private static JPopupMenu createTabListPopup(JTabbedPane tabs) {
     JPopupMenu popup = new JPopupMenu();
     int selected = tabs.getSelectedIndex();
     for (int i = 0; i < tabs.getTabCount(); i++) {
-      popup.add(createRadioMenuItem(tabs, i, selected));
+      popup.add(createRadioMenuItem(tabs, i, i == selected));
     }
-    p.x += b.getWidth() - popup.getPreferredSize().width - 1;
-    p.y += b.getHeight();
-    popup.show(b.getParent(), p.x, p.y);
+    return popup;
   }
 
-  private JMenuItem createRadioMenuItem(JTabbedPane tabs, int i, int selected) {
-    JMenuItem b = new JRadioButtonMenuItem(tabs.getTitleAt(i), i == selected);
-    b.addActionListener(e -> tabs.setSelectedIndex(i));
-    return b;
+  private static JMenuItem createRadioMenuItem(JTabbedPane tabs, int index, boolean selected) {
+    JMenuItem item = new JRadioButtonMenuItem(tabs.getTitleAt(index), selected);
+    item.addActionListener(e -> tabs.setSelectedIndex(index));
+    return item;
   }
 
   public static void main(String[] args) {
@@ -149,7 +145,7 @@ class CardLayoutTabbedPane extends JPanel {
   private final CardLayout cardLayout = new CardLayout();
   private final JPanel tabPanel = new JPanel(new FlowLayout(FlowLayout.LEADING, 0, 0));
   private final JPanel contentsPanel = new JPanel(cardLayout);
-  private final JButton hiddenTabs = new CardDropdownButton("⊽", this);
+  private final JButton hiddenTabsButton = new CardDropdownButton("⊽", this);
   private final ButtonGroup group = new ButtonGroup();
   private final JScrollPane tabArea = new ScrollableTabArea(tabPanel);
 
@@ -157,7 +153,7 @@ class CardLayoutTabbedPane extends JPanel {
     super(new BorderLayout());
     tabPanel.setInheritsPopupMenu(true);
     JPanel buttons = new JPanel(new GridBagLayout());
-    buttons.add(hiddenTabs);
+    buttons.add(hiddenTabsButton);
     JPanel header = new JPanel(new BorderLayout());
     header.add(new JLayer<>(tabArea, new HorizontalScrollLayerUI()));
     header.add(buttons, BorderLayout.EAST);
@@ -167,7 +163,7 @@ class CardLayoutTabbedPane extends JPanel {
 
   @Override public void doLayout() {
     BoundedRangeModel m = tabArea.getHorizontalScrollBar().getModel();
-    hiddenTabs.setVisible(m.getMaximum() - m.getExtent() > 0);
+    hiddenTabsButton.setVisible(m.getMaximum() - m.getExtent() > 0);
     super.doLayout();
   }
 
@@ -195,7 +191,6 @@ class CardLayoutTabbedPane extends JPanel {
 
     JLabel label = new JLabel(title, icon, SwingConstants.LEADING);
     label.setForeground(Color.WHITE);
-    label.setIcon(icon);
     label.setOpaque(false);
 
     tab.add(label);
@@ -209,16 +204,7 @@ class CardLayoutTabbedPane extends JPanel {
         return new Dimension(12, 12);
       }
     };
-    close.addActionListener(e -> {
-      tabPanel.remove(tab);
-      contentsPanel.remove(comp);
-      if (tabPanel.getComponentCount() - 1 > 0) {
-        tabPanel.revalidate();
-        ((TabButton) tabPanel.getComponent(0)).setSelected(true);
-        cardLayout.first(contentsPanel);
-      }
-      tabPanel.revalidate();
-    });
+    close.addActionListener(e -> removeTab(tab, comp));
     close.setBorder(BorderFactory.createEmptyBorder());
     close.setFocusable(false);
     close.setOpaque(false);
@@ -226,6 +212,21 @@ class CardLayoutTabbedPane extends JPanel {
     close.setPressedIcon(new CloseTabIcon(new Color(0xFE_FE_FE)));
     close.setRolloverIcon(new CloseTabIcon(new Color(0xA0_A0_A0)));
     return close;
+  }
+
+  private void removeTab(AbstractButton tab, Component comp) {
+    final boolean wasSelected = tab.isSelected();
+    group.remove(tab);
+    tabPanel.remove(tab);
+    contentsPanel.remove(comp);
+    // If the selected tab was closed, select the first remaining tab
+    // (the last remaining tab must also be selected, hence "> 0")
+    if (wasSelected && tabPanel.getComponentCount() > 0) {
+      ((AbstractButton) tabPanel.getComponent(0)).setSelected(true);
+      cardLayout.first(contentsPanel);
+    }
+    tabPanel.revalidate();
+    tabPanel.repaint();
   }
 
   public void addTab(String title, Icon icon, Component comp) {
@@ -240,8 +241,10 @@ class CardLayoutTabbedPane extends JPanel {
     return tabPanel;
   }
 
-  public JPanel getContentsPanel() {
-    return contentsPanel;
+  public void selectTab(AbstractButton tab, String title) {
+    tab.setSelected(true);
+    cardLayout.show(contentsPanel, title);
+    tabPanel.scrollRectToVisible(tab.getBounds());
   }
 
   public JScrollPane getTabArea() {
@@ -278,6 +281,13 @@ class DropdownButton extends JButton {
   @Override public float getAlignmentY() {
     return TOP_ALIGNMENT;
   }
+
+  // Show the popup menu right-aligned just below this button
+  public void showPopup(JPopupMenu popup) {
+    int x = getX() + getWidth() - popup.getPreferredSize().width - 1;
+    int y = getY() + getHeight();
+    popup.show(getParent(), x, y);
+  }
 }
 
 class CardDropdownButton extends DropdownButton {
@@ -292,49 +302,29 @@ class CardDropdownButton extends DropdownButton {
   @Override public void updateUI() {
     removeActionListener(popupListener);
     super.updateUI();
-    popupListener = this::showPopup;
+    popupListener = e -> showPopup(createHiddenTabsPopup());
     addActionListener(popupListener);
   }
 
-  public void showPopup(ActionEvent e) {
-    JButton b = (JButton) e.getSource();
-    Point p = b.getLocation();
+  private JPopupMenu createHiddenTabsPopup() {
     JPopupMenu popup = new JPopupMenu();
-    JViewport viewport = tabs.getTabArea().getViewport();
+    // The tab panel is the view of the viewport, so the tab bounds and
+    // the view rectangle share the same coordinate system
+    Rectangle viewRect = tabs.getTabArea().getViewport().getViewRect();
     for (Component c : tabs.getTabPanel().getComponents()) {
-      getHiddenTabMenuItem(viewport, c).ifPresent(popup::add);
+      if (c instanceof AbstractButton && !viewRect.contains(c.getBounds())) {
+        popup.add(createHiddenTabMenuItem((AbstractButton) c));
+      }
     }
-    p.x += b.getWidth() - popup.getPreferredSize().width - 1;
-    p.y += b.getHeight();
-    popup.show(b.getParent(), p.x, p.y);
+    return popup;
   }
 
-  private Optional<JMenuItem> getHiddenTabMenuItem(JViewport viewport, Component c) {
-    return Optional.ofNullable(c)
-        .filter(AbstractButton.class::isInstance)
-        .map(AbstractButton.class::cast)
-        .filter(tab -> !viewport.getViewRect().contains(tab.getBounds()))
-        .map(tab -> {
-          Component cmp = tab.getComponent(0);
-          String title = cmp instanceof JLabel ? ((JLabel) cmp).getText() : "";
-          JMenuItem mi = new JRadioButtonMenuItem(title);
-          mi.addActionListener(e -> scrollTabToVisible(viewport, tab));
-          return mi;
-        });
-  }
-
-  private void scrollTabToVisible(JViewport viewport, AbstractButton tab) {
-    tab.setSelected(true);
+  private JMenuItem createHiddenTabMenuItem(AbstractButton tab) {
     Component c = tab.getComponent(0);
     String title = c instanceof JLabel ? ((JLabel) c).getText() : "";
-    JPanel contentsPanel = tabs.getContentsPanel();
-    LayoutManager layout = contentsPanel.getLayout();
-    if (layout instanceof CardLayout) {
-      ((CardLayout) layout).show(contentsPanel, title);
-      Container p = tab.getParent();
-      Rectangle r = tab.getBounds();
-      viewport.scrollRectToVisible(SwingUtilities.convertRectangle(p, r, viewport));
-    }
+    JMenuItem item = new JRadioButtonMenuItem(title);
+    item.addActionListener(e -> tabs.selectTab(tab, title));
+    return item;
   }
 }
 
@@ -391,8 +381,7 @@ class TabButton extends JToggleButton {
 
   @Override public void updateUI() {
     super.updateUI();
-    // setLayout(new BorderLayout()); // not work???
-    setBorder(BorderFactory.createEmptyBorder(2, 4, 4, 4));
+    setBorder(EMPTY_BORDER);
     setContentAreaFilled(false);
     setFocusPainted(false);
     setOpaque(true);
@@ -492,14 +481,10 @@ class OverlapScrollPaneLayout extends ScrollPaneLayout {
       Rectangle availR = SwingUtilities.calculateInnerArea(scrollPane, null);
 
       if (Objects.nonNull(colHead) && colHead.isVisible()) {
-        Rectangle colHeadR = new Rectangle(0, availR.y, 0, 0);
         int colHeadHeight = Math.min(availR.height, colHead.getPreferredSize().height);
-        colHeadR.height = colHeadHeight;
+        colHead.setBounds(availR.x, availR.y, availR.width, colHeadHeight);
         availR.y += colHeadHeight;
         availR.height -= colHeadHeight;
-        colHeadR.width = availR.width;
-        colHeadR.x = availR.x;
-        colHead.setBounds(colHeadR);
       }
 
       Optional.ofNullable(viewport).ifPresent(v -> v.setBounds(availR));
@@ -625,26 +610,10 @@ class ClippedTitleTabbedPane extends JTabbedPane {
   //   super(tabPlacement);
   // }
 
-  private Insets getSynthInsets(Region region) {
-    SynthStyle style = SynthLookAndFeel.getStyle(this, region);
-    SynthContext ctx = new SynthContext(this, region, style, SynthConstants.ENABLED);
-    return style.getInsets(ctx, null);
-  }
-
-  protected Insets getTabInsets() {
-    return Optional.ofNullable(UIManager.getInsets("TabbedPane.tabInsets"))
-        .orElseGet(() -> getSynthInsets(Region.TABBED_PANE_TAB));
-  }
-
-  protected Insets getTabAreaInsets() {
-    return Optional.ofNullable(UIManager.getInsets("TabbedPane.tabAreaInsets"))
-        .orElseGet(() -> getSynthInsets(Region.TABBED_PANE_TAB_AREA));
-  }
-
   @Override public void doLayout() {
     int tabCount = getTabCount();
     if (tabCount > 0 && isVisible()) {
-      Insets tabAreaIns = getTabAreaInsets();
+      Insets tabAreaIns = TabbedPaneUtils.getTabAreaInsets(this);
       Insets i = getInsets();
       int areaWidth = getWidth() - tabAreaIns.left - tabAreaIns.right - i.left - i.right;
       int tabPlacement = getTabPlacement();
@@ -655,7 +624,7 @@ class ClippedTitleTabbedPane extends JTabbedPane {
         tabWidth = MAX_TAB_WIDTH;
         gap = 0;
       }
-      Insets tabIns = getTabInsets();
+      Insets tabIns = TabbedPaneUtils.getTabInsets(this);
       // This 3 is the magic number defined in BasicTabbedPaneUI#calculateTabWidth(...)
       tabWidth -= tabIns.left + tabIns.right + 3;
       updateAllTabWidths(tabWidth, gap);
@@ -684,12 +653,12 @@ class ClippedTitleTabbedPane extends JTabbedPane {
 class ColorIconTab {
   private final String title;
   private final Icon icon;
-  private final Component comp;
+  private final Component component;
 
   protected ColorIconTab(String title, Color color, Component component) {
     this.title = title;
     this.icon = new ColorIcon(color);
-    this.comp = component;
+    this.component = component;
   }
 
   public String getTitle() {
@@ -701,7 +670,7 @@ class ColorIconTab {
   }
 
   public Component getComponent() {
-    return comp;
+    return component;
   }
 }
 
