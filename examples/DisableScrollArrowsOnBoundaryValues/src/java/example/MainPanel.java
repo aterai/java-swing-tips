@@ -5,7 +5,6 @@
 package example;
 
 import java.awt.*;
-import java.util.Optional;
 import java.util.logging.Logger;
 import javax.swing.*;
 
@@ -15,18 +14,24 @@ public final class MainPanel extends JPanel {
     // UIManager.put("ScrollBar.alwaysShowThumb", Boolean.TRUE);
     JScrollPane scroll = new JScrollPane(new JTable(24, 3));
     // scroll.setVerticalScrollBarPolicy(ScrollPaneConstants.VERTICAL_SCROLLBAR_ALWAYS);
-    scroll.getVerticalScrollBar().addAdjustmentListener(e -> {
-      JScrollBar scrollBar = (JScrollBar) e.getAdjustable();
-      BoundedRangeModel m = scrollBar.getModel();
-      int value = m.getValue();
-      boolean max = value == m.getMaximum() - m.getExtent();
-      Optional.ofNullable(scrollBar.getComponent(0)).ifPresent(b -> b.setEnabled(!max));
-      boolean min = value == m.getMinimum();
-      Optional.ofNullable(scrollBar.getComponent(1)).ifPresent(b -> b.setEnabled(!min));
-    });
+    scroll.getVerticalScrollBar().addAdjustmentListener(
+        e -> updateArrowButtons((JScrollBar) e.getAdjustable()));
     add(new JScrollPane(new JTable(24, 3)));
     add(scroll);
     setPreferredSize(new Dimension(320, 240));
+  }
+
+  @SuppressWarnings("PMD.AvoidLiteralsInIfCondition")
+  private static void updateArrowButtons(JScrollBar scrollBar) {
+    BoundedRangeModel m = scrollBar.getModel();
+    int value = m.getValue();
+    // BasicScrollBarUI adds incrButton first and decrButton second.
+    // Container#getComponent(int) throws an exception instead of returning null,
+    // so check the component count before accessing the arrow buttons.
+    if (scrollBar.getComponentCount() >= 2) {
+      scrollBar.getComponent(0).setEnabled(value < m.getMaximum() - m.getExtent());
+      scrollBar.getComponent(1).setEnabled(value > m.getMinimum());
+    }
   }
 
   public static void main(String[] args) {
