@@ -66,37 +66,24 @@ public final class MainPanel extends JPanel {
 /**
  * A custom TreeUI that allows selection by clicking anywhere on the row.
  */
-@SuppressWarnings("ReturnCount")
 class WholeRowSelectableTreeUI extends BasicTreeUI {
   @Override public void paint(Graphics g, JComponent c) {
     // @see javax/swing/plaf/synth/SynthTreeUI#paint(SynthContext ctx, Graphics g)
-    // if (tree != c) {
-    //   throw new InternalError("incorrect component");
-    // }
-
-    // Should never happen if installed for a UI
-    // if (treeState == null) {
-    //   return;
-    // }
-
-    // paintContext = context;
-    // updateLeadSelectionRow();
     Rectangle paintBounds = g.getClipBounds();
     Insets insets = tree.getInsets();
     TreePath initialPath = getClosestPathForLocation(tree, 0, paintBounds.y);
-    Enumeration<?> paintingEnum = treeState.getVisiblePathsFrom(initialPath);
-
-    if (initialPath == null || paintingEnum == null) {
+    if (initialPath == null || treeState.getVisiblePathsFrom(initialPath) == null) {
       paintDropLine(g);
       return;
     }
 
     drawingCache.clear();
 
-    // Pass 1: Draw row contents (background and renderer)
-    paintRows(g, paintBounds, insets, initialPath, paintingEnum);
+    // Pass 1: Draw row contents (whole-row selection background and renderer)
+    forEachVisibleRow(paintBounds, initialPath, (bounds, path, row, expanded, beenExpanded, leaf) ->
+        paintRow(g, paintBounds, insets, bounds, path, row, expanded, beenExpanded, leaf));
 
-    // Pass 2: Draw connecting lines and expand/collapse controls
+    // Pass 2: Draw connecting lines and expand/collapse controls over the selection background
     paintTreeStructure(g, paintBounds, insets, initialPath);
 
     paintDropLine(g);
@@ -104,28 +91,27 @@ class WholeRowSelectableTreeUI extends BasicTreeUI {
     drawingCache.clear();
   }
 
-  private void paintRows(
-      Graphics g, Rectangle paintBounds, Insets insets,
-      TreePath initialPath, Enumeration<?> paintingEnum) {
+  /**
+   * Iterates over the visible rows that intersect the paint bounds, starting from initialPath.
+   */
+  private void forEachVisibleRow(Rectangle paintBounds, TreePath initialPath, RowVisitor visitor) {
+    Enumeration<?> paintingEnum = treeState.getVisiblePathsFrom(initialPath);
+    if (paintingEnum == null) {
+      return;
+    }
     int row = treeState.getRowForPath(initialPath);
     int endY = paintBounds.y + paintBounds.height;
     TreeModel treeModel = tree.getModel();
-
     while (paintingEnum.hasMoreElements()) {
       TreePath path = (TreePath) paintingEnum.nextElement();
-      Rectangle bounds = getPathBounds(tree, path);
-      if (path == null || bounds == null) {
+      Rectangle bounds = path == null ? null : getPathBounds(tree, path);
+      if (bounds == null) {
         break;
       }
-
       boolean isLeaf = treeModel.isLeaf(path.getLastPathComponent());
       boolean isExpanded = !isLeaf && treeState.getExpandedState(path);
       boolean hasBeenExpanded = !isLeaf && tree.hasBeenExpanded(path);
-
-      paintRow(
-          g, paintBounds, insets, bounds, path, row,
-          isExpanded, hasBeenExpanded, isLeaf);
-
+      visitor.visit(bounds, path, row, isExpanded, hasBeenExpanded, isLeaf);
       if (bounds.y + bounds.height >= endY) {
         break;
       }
@@ -135,40 +121,16 @@ class WholeRowSelectableTreeUI extends BasicTreeUI {
 
   private void paintTreeStructure(
       Graphics g, Rectangle paintBounds, Insets insets, TreePath initialPath) {
-    // Cache vertical lines for parent paths
+    // Draw the vertical lines of the ancestors of the first painted row and cache them
     TreePath parentPath = initialPath.getParentPath();
     while (parentPath != null) {
       paintVerticalPartOfLeg(g, paintBounds, insets, parentPath);
       drawingCache.put(parentPath, Boolean.TRUE);
       parentPath = parentPath.getParentPath();
     }
-
-    // Draw structure lines for visible paths
-    Enumeration<?> paintingEnum = treeState.getVisiblePathsFrom(initialPath);
-    int row = treeState.getRowForPath(initialPath);
-    int endY = paintBounds.y + paintBounds.height;
-    TreeModel treeModel = tree.getModel();
-
-    while (paintingEnum.hasMoreElements()) {
-      TreePath path = (TreePath) paintingEnum.nextElement();
-      Rectangle bounds = getPathBounds(tree, path);
-      if (path == null || bounds == null) {
-        break;
-      }
-
-      boolean isLeaf = treeModel.isLeaf(path.getLastPathComponent());
-      boolean isExpanded = !isLeaf && treeState.getExpandedState(path);
-      boolean hasBeenExpanded = !isLeaf && tree.hasBeenExpanded(path);
-
-      paintHorizontalLinesAndControls(
-          g, paintBounds, insets, bounds, path, row,
-          isExpanded, hasBeenExpanded, isLeaf);
-
-      if (bounds.y + bounds.height >= endY) {
-        break;
-      }
-      row++;
-    }
+    forEachVisibleRow(paintBounds, initialPath, (bounds, path, row, expanded, beenExpanded, leaf) ->
+        paintHorizontalLinesAndControls(
+            g, paintBounds, insets, bounds, path, row, expanded, beenExpanded, leaf));
   }
 
   @SuppressWarnings("ParameterNumber")
@@ -177,7 +139,7 @@ class WholeRowSelectableTreeUI extends BasicTreeUI {
       TreePath path, int row, boolean isExpanded, boolean hasBeenExpanded, boolean isLeaf) {
     TreePath parentPath = path.getParentPath();
     if (parentPath != null) {
-      // Draw vertical line if not already in cache
+      // Draw the vertical line of the parent only once
       if (drawingCache.get(parentPath) == null) {
         paintVerticalPartOfLeg(g, paintBounds, insets, parentPath);
         drawingCache.put(parentPath, Boolean.TRUE);
@@ -196,43 +158,43 @@ class WholeRowSelectableTreeUI extends BasicTreeUI {
   }
 
   // @see javax/swing/plaf/basic/BasicTreeUI#paintRow(...)
-  @SuppressWarnings("ReturnCount")
-  @Override protected void paintRow(Graphics g, Rectangle clipBounds, Insets insets, Rectangle bounds, TreePath path, int row, boolean isExpanded, boolean hasBeenExpanded, boolean isLeaf) {
+  @Override protected void paintRow(
+      Graphics g, Rectangle clipBounds, Insets insets, Rectangle bounds, TreePath path,
+      int row, boolean isExpanded, boolean hasBeenExpanded, boolean isLeaf) {
     boolean isSelected = tree.isRowSelected(row);
     int fullWidth = tree.getWidth();
 
-    // Handle row background when editing
+    // While editing, only the row background is painted (the editor component paints itself)
     if (editingComponent != null && editingRow == row) {
       if (isSelected) {
-        drawSelectionBackground(g, 0, bounds.y, fullWidth, bounds.height, Color.PINK);
+        fillRowBackground(g, bounds, fullWidth, Color.PINK);
       }
       return;
     }
 
-    // Initialize cell renderer
     Component renderer = currentCellRenderer.getTreeCellRendererComponent(
         tree, path.getLastPathComponent(), isSelected, isExpanded, isLeaf, row, false);
 
-    // Draw selection highlight across the full width
+    // Draw the selection highlight across the full width of the row
     if (isSelected) {
-      Color bsc = getBackgroundSelectionColor(renderer);
-      drawSelectionBackground(g, 0, bounds.y, fullWidth, bounds.height, bsc);
+      fillRowBackground(g, bounds, fullWidth, getBackgroundSelectionColor(renderer));
     }
 
     rendererPane.paintComponent(
         g, renderer, tree, bounds.x, bounds.y, bounds.width, bounds.height, true);
 
-    // Draw focus indicator border
-    if (tree.hasFocus() && getLeadSelectionRow() == row) {
-      g.setColor(UIManager.getColor("Tree.selectionBorderColor"));
+    // Draw the focus indicator border across the full width of the row
+    Color borderColor = UIManager.getColor("Tree.selectionBorderColor");
+    if (borderColor != null && tree.hasFocus() && getLeadSelectionRow() == row) {
+      g.setColor(borderColor);
       g.drawRect(0, bounds.y, fullWidth - 1, bounds.height - 1);
     }
   }
 
-  private void drawSelectionBackground(Graphics g, int x, int y, int w, int h, Color color) {
+  private static void fillRowBackground(Graphics g, Rectangle bounds, int width, Color color) {
     Color oldColor = g.getColor();
     g.setColor(color);
-    g.fillRect(x, y, w, h);
+    g.fillRect(0, bounds.y, width, bounds.height);
     g.setColor(oldColor);
   }
 
@@ -273,24 +235,33 @@ class WholeRowSelectableTreeUI extends BasicTreeUI {
     if (bounds == null) {
       return e;
     }
-
-    // Adjust the mouse X-coordinate to the center of the node bounds to trigger selection
-    int centerX = (int) bounds.getCenterX();
-    Rectangle rowExtendedBounds = new Rectangle(0, bounds.y, tree.getWidth(), bounds.height);
-
-    if (rowExtendedBounds.contains(e.getPoint())) {
-      return new MouseEvent(
-          (Component) e.getSource(), e.getID(), e.getWhen(),
-          e.getModifiers() | e.getModifiersEx(),
-          centerX, y, e.getClickCount(), e.isPopupTrigger(), e.getButton());
+    // Clicks on the node itself or outside the row (e.g., below the last row) are not converted
+    Rectangle rowBounds = new Rectangle(0, bounds.y, tree.getWidth(), bounds.height);
+    if (bounds.contains(x, y) || !rowBounds.contains(x, y)) {
+      return e;
     }
-    return e;
+
+    // Move the mouse x-coordinate to the center of the node bounds to trigger selection.
+    // Only extended modifiers are allowed in the MouseEvent constructor.
+    return new MouseEvent(
+        e.getComponent(), e.getID(), e.getWhen(), e.getModifiersEx(),
+        (int) bounds.getCenterX(), y, e.getClickCount(), e.isPopupTrigger(), e.getButton());
   }
 
   private static Color getBackgroundSelectionColor(Component c) {
     return c instanceof DefaultTreeCellRenderer
         ? ((DefaultTreeCellRenderer) c).getBackgroundSelectionColor()
         : Color.LIGHT_GRAY;
+  }
+
+  /**
+   * A callback invoked for each visible row painted by the tree.
+   */
+  @FunctionalInterface
+  private interface RowVisitor {
+    void visit(
+        Rectangle bounds, TreePath path, int row,
+        boolean isExpanded, boolean hasBeenExpanded, boolean isLeaf);
   }
 }
 
