@@ -5,12 +5,8 @@
 package example;
 
 import java.awt.*;
-import java.awt.event.ActionEvent;
-import java.awt.event.ActionListener;
 import java.awt.event.HierarchyEvent;
 import java.awt.event.HierarchyListener;
-import java.util.Optional;
-import java.util.concurrent.atomic.AtomicInteger;
 import java.util.logging.Logger;
 import javax.swing.*;
 
@@ -18,15 +14,17 @@ public final class MainPanel extends JPanel {
   private MainPanel() {
     super(new BorderLayout());
     JTextArea textArea = new JTextArea();
-    JLabel l = new JLabel();
-    l.addHierarchyListener(new AutomaticallyCloseListener());
+    // Set the initial text so that the dialog is packed with the label's full size
+    int seconds = AutomaticallyCloseListener.SECONDS;
+    JLabel label = new JLabel(AutomaticallyCloseListener.createMessage(seconds));
+    label.addHierarchyListener(new AutomaticallyCloseListener());
     JButton button = new JButton("show");
     button.addActionListener(e -> {
       String title = "Automatically close dialog";
       int option = JOptionPane.OK_CANCEL_OPTION;
       int type = JOptionPane.INFORMATION_MESSAGE;
-      int r = JOptionPane.showConfirmDialog(getRootPane(), l, title, option, type);
-      textArea.append(info(r));
+      int ret = JOptionPane.showConfirmDialog(getRootPane(), label, title, option, type);
+      textArea.append(getResultText(ret));
     });
     JPanel p = new JPanel(new BorderLayout());
     p.setBorder(BorderFactory.createTitledBorder("HierarchyListener"));
@@ -37,7 +35,7 @@ public final class MainPanel extends JPanel {
     setPreferredSize(new Dimension(320, 240));
   }
 
-  private static String info(int ret) {
+  private static String getResultText(int ret) {
     String msg;
     switch (ret) {
       case JOptionPane.OK_OPTION:
@@ -79,45 +77,42 @@ public final class MainPanel extends JPanel {
 }
 
 class AutomaticallyCloseListener implements HierarchyListener {
-  // private static final Logger LOGGER = Logger.getLogger(MainPanel.LOGGER_NAME);
-  private static final int SECONDS = 5;
-  private final AtomicInteger atomicDown = new AtomicInteger(SECONDS);
-  private final Timer timer = new Timer(1000, null);
-  private ActionListener listener;
+  public static final int SECONDS = 5;
+  private final Timer timer = new Timer(1000, e -> countDown());
+  // javax.swing.Timer fires on the EDT, so a plain int is enough (no AtomicInteger needed)
+  private int remaining;
+  private JLabel label;
 
   @Override public void hierarchyChanged(HierarchyEvent e) {
-    if ((e.getChangeFlags() & HierarchyEvent.SHOWING_CHANGED) != 0) {
-      Component c = e.getComponent();
-      if (c.isShowing() && c instanceof JLabel && !timer.isRunning()) {
-        JLabel l = (JLabel) c;
-        atomicDown.set(SECONDS);
-        l.setText(String.format("Closing in %d seconds", SECONDS));
-        timer.removeActionListener(listener);
-        listener = new TimerActionListener(l);
-        timer.addActionListener(listener);
-        timer.start();
+    boolean showingChanged = (e.getChangeFlags() & HierarchyEvent.SHOWING_CHANGED) != 0;
+    Component c = e.getComponent();
+    if (showingChanged && c instanceof JLabel) {
+      if (c.isShowing()) {
+        label = (JLabel) c;
+        remaining = SECONDS;
+        label.setText(createMessage(remaining));
+        timer.restart();
       } else {
+        // The dialog was closed (by the user or by dispose()) before the countdown ended
         timer.stop();
       }
     }
   }
 
-  private final class TimerActionListener implements ActionListener {
-    private final JLabel label;
-
-    private TimerActionListener(JLabel label) {
-      this.label = label;
-    }
-
-    @Override public void actionPerformed(ActionEvent e) {
-      int i = atomicDown.decrementAndGet();
-      label.setText(String.format("Closing in %d seconds", i));
-      if (i <= 0 && timer.isRunning()) {
-        timer.stop();
-        Optional.ofNullable(label.getTopLevelAncestor())
-            .filter(Window.class::isInstance).map(Window.class::cast)
-            .ifPresent(Window::dispose);
+  private void countDown() {
+    remaining--;
+    label.setText(createMessage(remaining));
+    if (remaining <= 0) {
+      timer.stop();
+      // Window#dispose() makes JOptionPane.showConfirmDialog(...) return CLOSED_OPTION
+      Window window = SwingUtilities.getWindowAncestor(label);
+      if (window != null) {
+        window.dispose();
       }
     }
+  }
+
+  public static String createMessage(int seconds) {
+    return String.format("Closing in %d seconds", seconds);
   }
 }
