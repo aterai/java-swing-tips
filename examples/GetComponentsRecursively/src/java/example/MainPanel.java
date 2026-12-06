@@ -16,30 +16,28 @@ public final class MainPanel extends JPanel {
   private MainPanel() {
     super(new BorderLayout());
     JTextArea log = new JTextArea();
-    JButton button1 = new JButton("Default");
-    button1.addActionListener(e -> {
+    JButton defaultButton = new JButton("Default");
+    defaultButton.addActionListener(e -> openFile(new JFileChooser(), log));
+    JButton detailsButton = new JButton("Details View");
+    detailsButton.addActionListener(e -> {
       JFileChooser chooser = new JFileChooser();
-      int retValue = chooser.showOpenDialog(getRootPane());
-      if (retValue == JFileChooser.APPROVE_OPTION) {
-        log.setText(chooser.getSelectedFile().getAbsolutePath());
-      }
-    });
-    JButton button2 = new JButton("Details View");
-    button2.addActionListener(e -> {
-      JFileChooser fc = new JFileChooser();
-      initFileChooserViewType(fc);
-      int retValue = fc.showOpenDialog(getRootPane());
-      if (retValue == JFileChooser.APPROVE_OPTION) {
-        log.setText(fc.getSelectedFile().getAbsolutePath());
-      }
+      initFileChooserViewType(chooser);
+      openFile(chooser, log);
     });
     JPanel p = new JPanel();
     p.setBorder(BorderFactory.createTitledBorder("JFileChooser"));
-    p.add(button1);
-    p.add(button2);
+    p.add(defaultButton);
+    p.add(detailsButton);
     add(p, BorderLayout.NORTH);
     add(new JScrollPane(log));
     setPreferredSize(new Dimension(320, 240));
+  }
+
+  private void openFile(JFileChooser chooser, JTextArea log) {
+    int result = chooser.showOpenDialog(getRootPane());
+    if (result == JFileChooser.APPROVE_OPTION) {
+      log.setText(chooser.getSelectedFile().getAbsolutePath());
+    }
   }
 
   private static void initFileChooserViewType(JFileChooser fc) {
@@ -55,7 +53,7 @@ public final class MainPanel extends JPanel {
     // SwingUtils.searchAndResizeMode(fc);
 
     // TEST2:
-    // Component c = SwingUtils.findChildComponent(fc, JTable.class);
+    // Component c = SwingUtils.findChild(fc, JTable.class);
     // if (c instanceof JTable) { ... }
 
     // TEST3:
@@ -151,6 +149,8 @@ final class SwingUtils {
   }
 
   // TEST4
+  // Only Container children are traversed; this is enough for Swing because
+  // every JComponent is a Container.
   public static Stream<Component> descendants(Container parent) {
     return Stream.of(parent.getComponents())
         .filter(Container.class::isInstance).map(Container.class::cast)
@@ -158,6 +158,9 @@ final class SwingUtils {
   }
 
   // TEST5
+  // Note: Stream.of(parent) is not a true identity value for reduce(...),
+  // so this works only with a sequential stream (a parallel stream would
+  // reuse the same Stream instance and throw an IllegalStateException).
   public static Stream<Component> descendantOrSelf(Container parent) {
     return Stream.of(parent.getComponents())
         .filter(Container.class::isInstance).map(c -> descendantOrSelf((Container) c))
