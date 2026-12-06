@@ -9,32 +9,33 @@ import java.awt.event.HierarchyEvent;
 import java.awt.event.HierarchyListener;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
+import java.util.Objects;
 import java.util.logging.Logger;
 import javax.swing.*;
 import javax.swing.event.AncestorEvent;
 import javax.swing.event.AncestorListener;
 
 public final class MainPanel extends JPanel {
-  private static final String DUMMY = "Hello";
+  private static final String INITIAL_TEXT = "Hello";
 
   private MainPanel() {
     super(new BorderLayout());
     JTextArea log = new JTextArea();
     JPanel p = new JPanel(new GridLayout(2, 2, 5, 5));
 
-    JTextField textField1 = new JTextField(DUMMY);
-    p.add(makeTitledPanel("Default", makeButton(textField1, log)));
+    JTextField textField1 = new JTextField(INITIAL_TEXT);
+    p.add(createTitledPanel("Default", createButton(textField1, log)));
 
-    JTextField textField2 = new JTextField(DUMMY);
-    p.add(makeTitledPanel("WindowListener", makeButton2(textField2, log)));
+    JTextField textField2 = new JTextField(INITIAL_TEXT);
+    p.add(createTitledPanel("WindowListener", createWindowListenerButton(textField2, log)));
 
-    JTextField textField3 = new JTextField(DUMMY);
+    JTextField textField3 = new JTextField(INITIAL_TEXT);
     textField3.addHierarchyListener(new FocusHierarchyListener());
-    p.add(makeTitledPanel("HierarchyListener", makeButton(textField3, log)));
+    p.add(createTitledPanel("HierarchyListener", createButton(textField3, log)));
 
-    JTextField textField4 = new JTextField(DUMMY);
+    JTextField textField4 = new JTextField(INITIAL_TEXT);
     textField4.addAncestorListener(new FocusAncestorListener());
-    p.add(makeTitledPanel("AncestorListener", makeButton(textField4, log)));
+    p.add(createTitledPanel("AncestorListener", createButton(textField4, log)));
 
     add(p, BorderLayout.NORTH);
     add(new JScrollPane(log));
@@ -42,27 +43,12 @@ public final class MainPanel extends JPanel {
     setPreferredSize(new Dimension(320, 240));
   }
 
-  private static JButton makeButton(JTextField field, JTextArea log) {
+  private static JButton createButton(JTextField textField, JTextArea log) {
     JButton button = new JButton("show");
     button.addActionListener(e -> {
-      Component p = log.getRootPane();
-      int ret = JOptionPane.showConfirmDialog(
-          p, field, "Input Text", JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE);
-      if (ret == JOptionPane.OK_OPTION) {
-        log.setText(field.getText());
-      }
-    });
-    return button;
-  }
-
-  private static JButton makeButton2(JTextField textField, JTextArea log) {
-    JButton button = new JButton("show");
-    button.addActionListener(e -> {
-      int result = JOptionPane.CLOSED_OPTION;
-      Object rv = showOptionPane(textField, log.getRootPane());
-      if (rv instanceof Integer) {
-        result = (Integer) rv;
-      }
+      Component parent = log.getRootPane();
+      int result = JOptionPane.showConfirmDialog(
+          parent, textField, "Input Text", JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE);
       if (result == JOptionPane.OK_OPTION) {
         log.setText(textField.getText());
       }
@@ -70,20 +56,32 @@ public final class MainPanel extends JPanel {
     return button;
   }
 
+  private static JButton createWindowListenerButton(JTextField textField, JTextArea log) {
+    JButton button = new JButton("show");
+    button.addActionListener(e -> {
+      // getValue() returns null when the dialog is closed without pressing a button
+      Object value = showOptionPane(textField, log.getRootPane());
+      if (Objects.equals(value, JOptionPane.OK_OPTION)) {
+        log.setText(textField.getText());
+      }
+    });
+    return button;
+  }
+
   private static Object showOptionPane(JTextField textField, Component parent) {
-    JOptionPane op = new JOptionPane(
+    JOptionPane pane = new JOptionPane(
         textField, JOptionPane.PLAIN_MESSAGE, JOptionPane.OK_CANCEL_OPTION);
-    JDialog dialog = op.createDialog(parent, "Input Text");
+    JDialog dialog = pane.createDialog(parent, "Input Text");
     dialog.addWindowListener(new WindowAdapter() {
       @Override public void windowOpened(WindowEvent e) {
         textField.requestFocusInWindow();
       }
     });
     dialog.setVisible(true);
-    return op.getValue();
+    return pane.getValue();
   }
 
-  private static Component makeTitledPanel(String title, Component c) {
+  private static Component createTitledPanel(String title, Component c) {
     JPanel p = new JPanel(new BorderLayout());
     p.setBorder(BorderFactory.createTitledBorder(title));
     p.add(c);
