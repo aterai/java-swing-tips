@@ -1,0 +1,292 @@
+---
+category: swing
+folder: ErrorShake
+title: JPasswordFieldへの入力エラーを左右に振動することでフィードバックする
+title-en: Provide feedback on a JPasswordField input error by shaking it horizontally
+tags: [JPasswordField, JPanel, JDialog, JOptionPane, JLayer, Timer, Animation, JRadioButtonMenuItem, Border]
+author: aterai
+pubdate:
+description: ログインパスワードの入力失敗時に、JPasswordField、JPanel、JDialog、JLayerを左右に振動させて入力の誤りをフィードバックします。
+summary-ja: ログインパスワードの入力失敗時に、JPasswordField、JPanel、JDialog、JLayerを左右に振動させて入力の誤りをフィードバックします。
+summary-en: Shakes a JPasswordField, a JPanel, a JDialog, or a JLayer horizontally when the login password is wrong, to give feedback on the input error.
+image:
+---
+* Summary [#summary]
+ログインパスワードの入力失敗時に、`JPasswordField`、`JPanel`、`JDialog`、`JLayer`を左右に振動させて入力の誤りをフィードバックします。
+
+#en{{
+Shakes a `JPasswordField`, a `JPanel`, a `JDialog`, or a `JLayer` horizontally when the login password is wrong, to give feedback on the input error.
+}}
+
+#download()
+
+* Source Code Examples [#sourcecode]
+#code(link){{
+final class ShakeAnimator {
+  public static final int AMPLITUDE = 8; // px
+  public static final int DELAY = 16; // 約60fps / about 60fps
+  private static final long DURATION = TimeUnit.MILLISECONDS.toNanos(400);
+  private static final double CYCLES = 4d;
+  private final Component target;
+  private final Point origin = new Point();
+  private final Timer timer = new Timer(DELAY, e -> tick());
+  private long startTime;
+
+  /* default */ ShakeAnimator(Component target) {
+    this.target = target;
+  }
+
+  public void start() {
+    UIManager.getLookAndFeel().provideErrorFeedback(target);
+    // 振動中に再度呼ばれた場合は、ずれた位置を原点として取り直さず時間だけリセットする
+    // If called while shaking, reset only the start time instead of re-capturing the shifted origin
+    if (!timer.isRunning()) {
+      origin.setLocation(target.getLocation());
+      timer.start();
+    }
+    startTime = System.nanoTime();
+  }
+
+  public void stop() {
+    if (timer.isRunning()) {
+      timer.stop();
+      restore();
+    }
+  }
+
+  private void tick() {
+    double t = getProgress(startTime);
+    if (isFinished(t) || !target.isShowing()) {
+      stop();
+      return;
+    }
+    target.setLocation(origin.x + getOffset(t), origin.y);
+  }
+
+  // 振動の経過率: 開始時は0.0、終了時は1.0以上
+  // Elapsed ratio of the shake: 0.0 at the start and 1.0 or more at the end
+  public static double getProgress(long startTime) {
+    return (System.nanoTime() - startTime) / (double) DURATION;
+  }
+
+  public static boolean isFinished(double t) {
+    return t >= 1d;
+  }
+
+  // 経過率tにおける減衰正弦波の水平方向のずれ
+  // Horizontal offset of the damped sine wave at the elapsed ratio t
+  public static int getOffset(double t) {
+    double decay = 1d - t;
+    return (int) Math.round(AMPLITUDE * decay * Math.sin(2d * Math.PI * CYCLES * t));
+  }
+
+  private void restore() {
+    target.setLocation(origin);
+    // 振動中に親コンテナのサイズが変わった場合に備えて、LayoutManagerに位置を再計算させる
+    // Let the LayoutManager recompute the location in case the parent was resized while shaking
+    if (target instanceof JComponent) {
+      ((JComponent) target).revalidate();
+    }
+  }
+}
+
+class ShakeLayerUI extends LayerUI<JComponent> {
+  private static final String OFFSET = "shakeOffset";
+  private final Timer timer = new Timer(ShakeAnimator.DELAY, e -> tick());
+  private long startTime;
+  private int offset;
+
+  public void start() {
+    UIManager.getLookAndFeel().provideErrorFeedback(null);
+    startTime = System.nanoTime();
+    timer.start();
+  }
+
+  public void stop() {
+    timer.stop();
+    setOffset(0);
+  }
+
+  private void tick() {
+    double t = ShakeAnimator.getProgress(startTime);
+    if (ShakeAnimator.isFinished(t)) {
+      stop();
+    } else {
+      setOffset(ShakeAnimator.getOffset(t));
+    }
+  }
+
+  private void setOffset(int dx) {
+    int old = offset;
+    offset = dx;
+    firePropertyChange(OFFSET, old, dx);
+  }
+
+  @Override public void uninstallUI(JComponent c) {
+    timer.stop();
+    super.uninstallUI(c);
+  }
+
+  @Override public void applyPropertyChange(PropertyChangeEvent e, JLayer<? extends JComponent> l) {
+    if (OFFSET.equals(e.getPropertyName())) {
+      l.repaint();
+    }
+  }
+
+  @Override public void paint(Graphics g, JComponent c) {
+    // 描画位置のみずらすので、コンポーネントの位置やレイアウトは変化しない
+    // Only the painting position is shifted, so the bounds and the layout do not change
+    Graphics2D g2 = (Graphics2D) g.create();
+    g2.translate(offset, 0);
+    super.paint(g2, c);
+    g2.dispose();
+  }
+}
+
+final class ErrorHighlighter {
+  private static final int DURATION = 400; // ms, 振動と同じ / same as the shake
+  private final JComponent target;
+  private final Timer timer = new Timer(DURATION, e -> stop());
+  private Border original;
+
+  /* default */ ErrorHighlighter(JComponent target) {
+    this.target = target;
+    timer.setRepeats(false);
+  }
+
+  public void start() {
+    UIManager.getLookAndFeel().provideErrorFeedback(target);
+    // 強調表示中に再度呼ばれた場合は、元のBorderを保持するためタイマーのみ再開する
+    // If called while highlighting, only restart the timer to keep the original border
+    if (!timer.isRunning()) {
+      original = target.getBorder();
+      target.setBorder(new ErrorHighlightBorder(original));
+    }
+    timer.restart();
+  }
+
+  public void stop() {
+    if (target.getBorder() instanceof ErrorHighlightBorder) {
+      target.setBorder(original);
+    }
+    timer.stop();
+  }
+}
+}}
+
+* Description [#description]
+- `ShakeAnimator`:
+-- `Window`も`Component`を継承しているので、`Component#setLocation(...)`で位置を変更する同じ仕組みで`JPasswordField`、`JPanel`、`JDialog`を振動させることが可能
+-- `javax.swing.Timer`(`16ms`間隔)でフレームを進め、`dx = A * (1 - t) * sin(2π * 4 * t)`の減衰する正弦波で水平方向に位置をずらす
+--- 振幅`A`は`8px`、振動時間は`400ms`で、その間に`4`往復する
+--- 経過時間は`Timer`のイベント回数ではなく`System.nanoTime()`から計算するので、`Timer`のイベントが遅延しても振動時間は`400ms`に保たれる
+-- 振動中に再度入力に失敗した場合は、ずれた位置を原点として取り直さずに開始時刻のみリセットする
+-- 振動終了時は元の位置に戻してから`JComponent#revalidate()`を実行し、振動中に親コンテナのサイズが変更された場合でも`LayoutManager`で正しい位置を再計算する
+-- 対象が非表示になった場合も振動を停止する
+-- `LookAndFeel#provideErrorFeedback(...)`でビープ音を鳴らし、視覚以外のフィードバックも併用する
+- `1. JPasswordField`:
+-- `JPasswordField`単体を振動させる
+-- 振動した`JPasswordField`が隣接する`JLabel`や`JButton`と重ならないよう、`FlowLayout`の水平方向の間隔を振幅より大きく設定
+- `2. JPanel`:
+-- ユーザー名用の`JTextField`と`JPasswordField`を`GridLayout`で配置した`JPanel`のみを振動させる
+-- 外側の`TitledBorder`を設定した`JPanel`の`FlowLayout`で左右に振幅以上の余白を確保し、振動する`JPanel`が枠でクリップされないよう設定
+- `3. JDialog(JOptionPane)`:
+-- `2`と同じログイン用`JPanel`を配置した`JOptionPane`を`JOptionPane#createDialog(...)`で`JDialog`に変換し、その`JDialog`自体を振動させる
+-- `JOptionPane`のオプションに`JButton`を渡しているので、ボタンをクリックしても`JOptionPane`は自動的に閉じない
+--- 認証に成功した場合のみ`JOptionPane#setValue(ok)`を実行し、`createDialog(...)`で登録されたリスナーで`JDialog`を閉じる
+--- 認証に失敗した場合は`JDialog`を振動させる
+-- `JRootPane#setDefaultButton(ok)`でKBD{Enter}キーによる`OK`ボタンのクリックを可能にする
+- `4. JLayer`:
+-- `ShakeLayerUI`を設定した`JLayer`で`JPasswordField`をラップし、`LayerUI#paint(...)`で`Graphics2D#translate(...)`を使用して描画位置のみを振動させる
+--- `Component#setLocation(...)`でコンポーネント自体を移動しないので、振動中に親コンテナが再レイアウトされても位置が戻るなどの問題は発生しない
+--- 振動のずれは`ShakeAnimator`と同じ減衰する正弦波で計算する
+--- ずれが変化したら`LayerUI#firePropertyChange(...)`で通知し、`LayerUI#applyPropertyChange(...)`で`JLayer`を再描画する
+--- 描画は`JLayer`の領域でクリップされるので、`JLayer`の内側に振幅分の左右の余白を持つ`JPanel`を配置し、振動した`JPasswordField`が切れて表示されないよう設定
+--- 描画位置のみをずらすので、振動中のマウスクリックなどは元の位置で処理される
+- `Motion`メニュー:
+-- `JRadioButtonMenuItem`で入力エラー時のフィードバック方法を切り替える
+--- `Always animate`: 常に振動させる
+--- `Follow OS setting`: `Windows`の「設定 > アクセシビリティ > 視覚効果 > アニメーション効果」がオフの場合は、振動させずに`JPasswordField`を赤枠で強調表示する
+--- `Always reduce`: 常に振動させずに赤枠で強調表示する
+-- `Follow OS setting`は`Windows`環境かつ`Java 22`以降で、`SystemParametersInfoW`を呼び出す準備に成功した場合のみ選択可能
+--- 選択不可の場合はその理由をツールチップで表示する
+--- メニューを開いたときに現在のOSの設定を`Follow OS setting (current: reduce)`のようにラベルに表示する
+- `ReducedMotion`:
+-- `Web`の`prefers-reduced-motion`は`Windows`ではアニメーション効果の設定で決まり、その値は`SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &result, 0)`で取得可能
+--- レジストリの`HKCU\Control Panel\Desktop\UserPreferencesMask`にも保存されているが、ビットの割り当ては非公開で設定がすぐに反映されない場合もあるので使用しない
+-- `FFM API`(`java.lang.foreign`)で`user32`の`SystemParametersInfoW`を直接呼び出す
+--- このサンプルは`Java 8`でもコンパイル可能にするため、`Linker`や`SymbolLookup`などはリフレクションで取得し、`MethodHandle#invokeWithArguments(...)`で呼び出す
+--- 呼び出しはシステムコール`1`回で軽量なので、入力に失敗するたびに取得し直してOS側の設定変更を即座に反映する
+-- `Java 22`以降で`--enable-native-access=ALL-UNNAMED`を付けずに実行すると、`SymbolLookup#libraryLookup(...)`などの制限付きメソッドの呼び出しで警告が表示される
+--- `--illegal-native-access=deny`などでネイティブアクセスが禁止されている場合は`Follow OS setting`を選択不可にする
+-- `macOS`や`GNOME`などのアニメーション設定には未対応
+- `ErrorHighlighter`:
+-- 振動の代わりに`400ms`だけ`JPasswordField`を赤枠で囲む(点滅はしない)
+-- 赤枠は元の`Border`を描画した上に赤い矩形を重ねる`ErrorHighlightBorder`で描画し、余白は元の`Border`と同じなのでレイアウトは変化しない
+-- `3. JDialog(JOptionPane)`の場合も`JDialog`ではなく、その中の`JPasswordField`を強調表示する
+-- 振動の場合と同じく`LookAndFeel#provideErrorFeedback(...)`でビープ音を鳴らす
+- `Wayland`などの一部の環境では`Window#setLocation(...)`が無視されて`JDialog`が振動しない場合がある
+- テスト用の認証情報は`user: admin / password: 1234`
+
+#en{{
+- `ShakeAnimator`:
+    - `Window` also extends `Component`, so the same mechanism that changes the location with `Component#setLocation(...)` can shake a `JPasswordField`, a `JPanel`, and a `JDialog`
+    - A `javax.swing.Timer` (`16ms` interval) advances the frames and shifts the location horizontally with the damped sine wave `dx = A * (1 - t) * sin(2π * 4 * t)`
+        - The amplitude `A` is `8px`, and the shake lasts `400ms` with `4` cycles
+        - The elapsed time is calculated from `System.nanoTime()` instead of the number of `Timer` events, so the shake still lasts `400ms` even if the `Timer` events are delayed
+    - When the input fails again while shaking, only the start time is reset, and the shifted location is not re-captured as the origin
+    - When the shake ends, the component is moved back to the origin and `JComponent#revalidate()` is called, so the `LayoutManager` recomputes the correct location even if the parent container was resized while shaking
+    - The shake also stops when the target is no longer showing
+    - `LookAndFeel#provideErrorFeedback(...)` beeps to give non-visual feedback as well
+- `1. JPasswordField`:
+    - Shakes only the `JPasswordField`
+    - The horizontal gap of the `FlowLayout` is larger than the amplitude so that the shaking `JPasswordField` does not overlap the adjacent `JLabel` and `JButton`
+- `2. JPanel`:
+    - Shakes only the `JPanel` that contains the `JTextField` for the user name and the `JPasswordField` in a `GridLayout`
+    - The `FlowLayout` of the outer `JPanel` with the `TitledBorder` reserves left and right margins larger than the amplitude so that the shaking `JPanel` is not clipped by the border
+- `3. JDialog(JOptionPane)`:
+    - `JOptionPane#createDialog(...)` converts the `JOptionPane` containing the same login `JPanel` as `2` into a `JDialog`, and the `JDialog` itself shakes
+    - `JButton`s are passed as the options of the `JOptionPane`, so the `JOptionPane` does not close automatically when a button is clicked
+        - Only when the authentication succeeds, `JOptionPane#setValue(ok)` is called and the listener registered by `createDialog(...)` closes the `JDialog`
+        - When the authentication fails, the `JDialog` shakes
+    - `JRootPane#setDefaultButton(ok)` lets the KBD{Enter} key click the `OK` button
+- `4. JLayer`:
+    - Wraps the `JPasswordField` in a `JLayer` with `ShakeLayerUI`, and `Graphics2D#translate(...)` in `LayerUI#paint(...)` shakes only the painting position
+        - The component itself is not moved with `Component#setLocation(...)`, so problems such as the location snapping back do not occur even if the parent container is laid out again while shaking
+        - The offset is calculated with the same damped sine wave as `ShakeAnimator`
+        - When the offset changes, `LayerUI#firePropertyChange(...)` notifies it and `LayerUI#applyPropertyChange(...)` repaints the `JLayer`
+        - The painting is clipped to the bounds of the `JLayer`, so a `JPanel` with left and right margins as wide as the amplitude is placed inside the `JLayer` so that the shaking `JPasswordField` is not clipped
+        - Only the painting position is shifted, so mouse clicks during the shake are handled at the original location
+- `Motion` menu:
+    - `JRadioButtonMenuItem`s switch how the input error is fed back
+        - `Always animate`: Always shakes
+        - `Follow OS setting`: When "Settings > Accessibility > Visual effects > Animation effects" of `Windows` is turned off, highlights the `JPasswordField` with a red outline instead of shaking
+        - `Always reduce`: Always highlights with a red outline instead of shaking
+    - `Follow OS setting` can be selected only on `Windows` with `Java 22` or later, and only when the preparation for calling `SystemParametersInfoW` succeeds
+        - When it cannot be selected, the tooltip shows the reason
+        - When the menu is opened, the current OS setting is shown in the label, like `Follow OS setting (current: reduce)`
+- `ReducedMotion`:
+    - On `Windows`, `prefers-reduced-motion` on the Web is determined by the animation effects setting, and its value can be obtained with `SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &result, 0)`
+        - It is also stored in `HKCU\Control Panel\Desktop\UserPreferencesMask` in the registry, but the bit assignment is undocumented and a change of the setting may not be reflected immediately, so it is not used
+    - The `FFM API` (`java.lang.foreign`) calls `SystemParametersInfoW` in `user32` directly
+        - To keep this example compilable with `Java 8`, `Linker`, `SymbolLookup`, and so on are obtained via reflection and called with `MethodHandle#invokeWithArguments(...)`
+        - The call is a single lightweight system call, so the value is obtained again on each input failure to reflect a change of the OS setting immediately
+    - In `Java 22` or later, running without `--enable-native-access=ALL-UNNAMED` prints a warning when restricted methods such as `SymbolLookup#libraryLookup(...)` are called
+        - When the native access is denied, for example with `--illegal-native-access=deny`, `Follow OS setting` cannot be selected
+    - The animation settings of `macOS`, `GNOME`, and so on are not supported
+- `ErrorHighlighter`:
+    - Outlines the `JPasswordField` in red for `400ms` instead of shaking it (without blinking)
+    - The red outline is painted by `ErrorHighlightBorder`, which paints a red rectangle over the original `Border`, and its insets are the same as the original `Border`, so the layout does not change
+    - For `3. JDialog(JOptionPane)` as well, the `JPasswordField` inside it is highlighted instead of the `JDialog`
+    - As with the shake, `LookAndFeel#provideErrorFeedback(...)` beeps
+- In some environments such as `Wayland`, `Window#setLocation(...)` may be ignored and the `JDialog` may not shake
+- The test credentials are `user: admin / password: 1234`
+}}
+
+* Reference [#reference]
+- [[JProgressBarで対戦格闘ゲーム風の赤い残像付き体力ゲージを作成する>Swing/HealthBarDamageTrail]]
+- [[JOptionPaneのデフォルトフォーカス>Swing/OptionPaneDefaultFocus]]
+
+* Comment [#comment]
+#comment
+#comment
