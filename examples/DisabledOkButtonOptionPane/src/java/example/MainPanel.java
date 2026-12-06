@@ -7,6 +7,7 @@ package example;
 import java.awt.*;
 import java.awt.event.ActionEvent;
 import java.awt.event.HierarchyEvent;
+import java.util.Optional;
 import java.util.logging.Logger;
 import javax.swing.*;
 import javax.swing.border.Border;
@@ -21,53 +22,48 @@ public final class MainPanel extends JPanel {
     JPanel p = new JPanel(new GridLayout(1, 2, 5, 5));
 
     JTextField tf = new JTextField();
-    p.add(makeTitledPanel("Default", new JButton(makeAction(tf, tf))));
+    p.add(createTitledPanel("Default", new JButton(createAction(tf, tf))));
 
-    JPanel panel = new JPanel(new GridLayout(2, 1));
     JTextField field = new JTextField();
+    JLabel label = new JLabel(" ");
+    label.setForeground(Color.RED);
+    JPanel panel = new JPanel(new GridLayout(2, 1));
+    panel.add(field);
+    panel.add(label);
     Border enabledBorder = field.getBorder();
     Insets i = enabledBorder.getBorderInsets(field);
     Border disabledBorder = BorderFactory.createCompoundBorder(
         BorderFactory.createLineBorder(Color.RED),
         BorderFactory.createEmptyBorder(i.top - 1, i.left - 1, i.bottom - 1, i.right - 1));
     String disabledMessage = "Text is required to create ...";
-    JLabel label = new JLabel(" ");
-    label.setForeground(Color.RED);
-    if (field.getText().isEmpty()) {
-      field.setBorder(disabledBorder);
-      label.setText(disabledMessage);
-    }
-    panel.add(field);
-    panel.add(label);
+    Runnable verifier = () -> {
+      boolean verified = !field.getText().isEmpty();
+      field.setBorder(verified ? enabledBorder : disabledBorder);
+      label.setText(verified ? " " : disabledMessage);
+      // The root pane is null until the field is added to the dialog
+      Optional.ofNullable(field.getRootPane())
+          .map(JRootPane::getDefaultButton)
+          .ifPresent(b -> b.setEnabled(verified));
+    };
+    verifier.run();
+    // The OK button becomes the default button when the dialog is created,
+    // so it can be disabled here every time the dialog is shown
     field.addHierarchyListener(e -> {
       Component c = e.getComponent();
       if ((e.getChangeFlags() & HierarchyEvent.SHOWING_CHANGED) != 0 && c.isShowing()) {
-        EventQueue.invokeLater(c::requestFocusInWindow);
+        EventQueue.invokeLater(() -> {
+          c.requestFocusInWindow();
+          verifier.run();
+        });
       }
     });
     field.getDocument().addDocumentListener(new AbstractVerifyDocumentListener() {
       @Override protected void update() {
-        boolean verified = !field.getText().isEmpty();
-        JButton b = field.getRootPane().getDefaultButton();
-        if (verified) {
-          b.setEnabled(true);
-          field.setBorder(enabledBorder);
-          label.setText(" ");
-        } else {
-          b.setEnabled(false);
-          field.setBorder(disabledBorder);
-          label.setText(disabledMessage);
-        }
+        verifier.run();
       }
     });
-    JButton button = new JButton(makeAction(field, panel));
-    button.addActionListener(e -> EventQueue.invokeLater(() -> {
-      JButton b = field.getRootPane().getDefaultButton();
-      if (b != null && field.getText().isEmpty()) {
-        b.setEnabled(false);
-      }
-    }));
-    p.add(makeTitledPanel("Disabled OK button", button));
+    JButton button = new JButton(createAction(field, panel));
+    p.add(createTitledPanel("Disabled OK button", button));
 
     add(p, BorderLayout.NORTH);
     add(new JScrollPane(log));
@@ -75,7 +71,7 @@ public final class MainPanel extends JPanel {
     setPreferredSize(new Dimension(320, 240));
   }
 
-  private AbstractAction makeAction(JTextField field, Component c) {
+  private AbstractAction createAction(JTextField field, Component c) {
     return new AbstractAction("show") {
       @Override public void actionPerformed(ActionEvent e) {
         Component p = log.getRootPane();
@@ -88,7 +84,7 @@ public final class MainPanel extends JPanel {
     };
   }
 
-  private static Component makeTitledPanel(String title, Component c) {
+  private static Component createTitledPanel(String title, Component c) {
     JPanel p = new JPanel(new BorderLayout());
     p.setBorder(BorderFactory.createTitledBorder(title));
     p.add(c);
