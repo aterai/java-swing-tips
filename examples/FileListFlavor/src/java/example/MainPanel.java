@@ -18,6 +18,7 @@ import java.io.File;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Objects;
 import java.util.logging.Logger;
 import javax.swing.*;
 import javax.swing.table.DefaultTableModel;
@@ -100,7 +101,8 @@ class FileDropTargetAdapter extends DropTargetAdapter {
         e.rejectDrop();
       }
     } catch (UnsupportedFlavorException | IOException ex) {
-      e.rejectDrop();
+      // The drop has already been accepted, so report the failure instead of rejecting it
+      e.dropComplete(false);
     }
   }
 }
@@ -146,12 +148,15 @@ class FileModel extends DefaultTableModel {
       new ColumnContext("Name", String.class, true),
       new ColumnContext("Full Path", String.class, true),
   };
-  private int number;
+  private int nextNumber;
 
   public void addPath(Path path) {
-    Object[] obj = {number, path.getFileName(), path.toAbsolutePath()};
-    super.addRow(obj);
-    number++;
+    // Store String values to match getColumnClass(): the default RowSorter
+    // compares String columns with a Collator, which fails on Path objects
+    String name = Objects.toString(path.getFileName());
+    Object[] row = {nextNumber, name, path.toAbsolutePath().toString()};
+    super.addRow(row);
+    nextNumber++;
   }
 
   @Override public boolean isCellEditable(int row, int col) {
