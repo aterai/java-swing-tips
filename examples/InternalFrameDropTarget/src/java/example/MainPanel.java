@@ -18,7 +18,6 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.logging.Logger;
 import java.util.stream.Collectors;
-import java.util.stream.IntStream;
 import javax.swing.*;
 import javax.swing.table.DefaultTableModel;
 import javax.swing.table.TableModel;
@@ -31,13 +30,13 @@ public final class MainPanel extends JPanel {
     // TransferHandler handler2 = new TableColumnTransferHandler();
 
     JInternalFrame f1 = new JInternalFrame("11111111", true, true, true, true);
-    f1.add(new JScrollPane(makeDragAndDropTable(handler)));
+    f1.add(new JScrollPane(createDragAndDropTable(handler)));
     f1.setOpaque(false);
     desktop.add(f1, 1, 1);
     f1.setBounds(0, 0, 240, 160);
 
     JInternalFrame f2 = new JInternalFrame("22222222", true, true, true, true);
-    f2.add(new JScrollPane(makeDragAndDropTable(handler)));
+    f2.add(new JScrollPane(createDragAndDropTable(handler)));
     desktop.add(f2, 1, 0);
     f2.setBounds(50, 50, 240, 160);
     f2.setOpaque(false);
@@ -50,8 +49,8 @@ public final class MainPanel extends JPanel {
     setPreferredSize(new Dimension(320, 240));
   }
 
-  private static JTable makeDragAndDropTable(TransferHandler handler) {
-    JTable table = new JTable(makeModel());
+  private static JTable createDragAndDropTable(TransferHandler handler) {
+    JTable table = new JTable(createModel());
     table.getSelectionModel().setSelectionMode(ListSelectionModel.MULTIPLE_INTERVAL_SELECTION);
     table.setTransferHandler(handler);
     table.setDropMode(DropMode.INSERT_ROWS);
@@ -77,7 +76,7 @@ public final class MainPanel extends JPanel {
     return table;
   }
 
-  private static TableModel makeModel() {
+  private static TableModel createModel() {
     String[] columnNames = {"String", "Integer", "Boolean"};
     Object[][] data = {
         {"AAA", 12, true}, {"aaa", 1, false},
@@ -225,6 +224,7 @@ class TableRowTransferHandler extends TransferHandler {
     getRootGlassPane(c).ifPresent(p -> p.setVisible(true));
     source = c;
     JTable table = (JTable) c;
+    indices.clear();
     DefaultTableModel model = (DefaultTableModel) table.getModel();
     // List<Object> list = new ArrayList<>();
     // indices = table.getSelectedRows();
@@ -260,43 +260,34 @@ class TableRowTransferHandler extends TransferHandler {
     };
   }
 
+  // JInternalFrame has its own JRootPane, so use the JRootPane of the JDesktopPane
   private static Optional<Component> getRootGlassPane(Component c) {
-    Container dp = SwingUtilities.getAncestorOfClass(JDesktopPane.class, c);
-    Component glass = null;
-    if (dp instanceof JDesktopPane) {
-      glass = ((JComponent) dp).getRootPane().getGlassPane();
-    }
-    return Optional.ofNullable(glass);
+    return Optional.ofNullable(SwingUtilities.getAncestorOfClass(JDesktopPane.class, c))
+        .map(dp -> ((JComponent) dp).getRootPane())
+        .map(JRootPane::getGlassPane);
   }
 
   private static JInternalFrame getInternalFrame(Component c) {
-    Container cn = SwingUtilities.getAncestorOfClass(JInternalFrame.class, c);
-    JInternalFrame frame = null;
-    if (cn instanceof JInternalFrame) {
-      frame = (JInternalFrame) cn;
-    }
-    return frame;
+    Container p = c == null ? null : SwingUtilities.getAncestorOfClass(JInternalFrame.class, c);
+    return p instanceof JInternalFrame ? (JInternalFrame) p : null;
   }
 
-  private boolean canDropTable(TransferSupport info) {
+  private static boolean canDropTable(TransferSupport info) {
     Component c = info.getComponent();
     Container p = SwingUtilities.getAncestorOfClass(JDesktopPane.class, c);
-    boolean b = c instanceof JTable && p instanceof JDesktopPane;
-    return b && (c.equals(source) || canDropTargetTable(info, (JDesktopPane) p, (JTable) c));
+    return c instanceof JTable && p instanceof JDesktopPane
+        && isVisibleAtDropPoint(info, (JDesktopPane) p, c);
   }
 
-  private boolean canDropTargetTable(TransferSupport info, JDesktopPane dp, JTable target) {
-    JInternalFrame sf = getInternalFrame(source);
-    JInternalFrame tf = getInternalFrame(target);
-    boolean nonNull = Objects.nonNull(sf) && Objects.nonNull(tf);
-    boolean isBack = dp.getIndexOf(tf) >= dp.getIndexOf(sf);
+  // Even if the drop point is inside the target JTable, it may be hidden behind
+  // another JInternalFrame (e.g. the front frame that contains the drag source).
+  // Accept the drop only if the topmost JInternalFrame at that point owns the target.
+  private static boolean isVisibleAtDropPoint(
+      TransferSupport info, JDesktopPane dp, Component target) {
     Point pt = SwingUtilities.convertPoint(target, info.getDropLocation().getDropPoint(), dp);
-    return nonNull && isBack && notIntersectionArea(sf, tf, pt);
-  }
-
-  private static boolean notIntersectionArea(JInternalFrame sf, JInternalFrame tf, Point pt) {
-    Rectangle r = sf.getBounds().intersection(tf.getBounds());
-    return !r.contains(pt);
+    Component deepest = SwingUtilities.getDeepestComponentAt(dp, pt.x, pt.y);
+    JInternalFrame frame = getInternalFrame(target);
+    return frame != null && Objects.equals(getInternalFrame(deepest), frame);
   }
 
   @Override public boolean canImport(TransferSupport info) {
@@ -316,7 +307,7 @@ class TableRowTransferHandler extends TransferHandler {
   @Override public boolean importData(TransferSupport info) {
     JTable target = (JTable) info.getComponent();
     DefaultTableModel model = (DefaultTableModel) target.getModel();
-    int max = model.getRowCount();
+    int rowCount = model.getRowCount();
     int index;
     if (info.isDrop()) {
       index = ((JTable.DropLocation) info.getDropLocation()).getRow();
@@ -324,14 +315,13 @@ class TableRowTransferHandler extends TransferHandler {
       index = target.getSelectedRow();
     }
     // If it is out of range, it is appended to the end
-    index = index < 0 ? max : Math.min(index, max);
+    index = index < 0 ? rowCount : Math.min(index, rowCount);
     addIndex = index;
     // target.setCursor(Cursor.getDefaultCursor());
     List<?> values = getTransferData(info);
-    Object[] type = new Object[0];
     for (Object o : values) {
       // model.insertRow(index, (Vector<?>) o);
-      model.insertRow(index, ((List<?>) o).toArray(type));
+      model.insertRow(index, ((List<?>) o).toArray());
       target.getSelectionModel().addSelectionInterval(index, index);
       index += 1;
     }
@@ -356,9 +346,8 @@ class TableRowTransferHandler extends TransferHandler {
     // c.setCursor(Cursor.getDefaultCursor());
     if (action == MOVE && !indices.isEmpty()) {
       if (addCount > 0) {
-        IntStream.range(0, indices.size())
-            .filter(i -> indices.get(i) >= addIndex)
-            .forEach(i -> indices.set(i, indices.get(i) + addCount));
+        // Rows moved within the same table: shift the original indices below the inserted rows
+        indices.replaceAll(i -> i >= addIndex ? i + addCount : i);
       }
       DefaultTableModel model = (DefaultTableModel) ((JTable) c).getModel();
       for (int i = indices.size() - 1; i >= 0; i--) {
