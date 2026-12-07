@@ -30,34 +30,40 @@ public final class MainPanel extends JPanel {
       return bi;
     }).orElseGet(MainPanel::createMissingImage);
 
-    JLabel icon = makeLabelIcon(image);
-    icon.setCursor(Cursor.getPredefinedCursor(Cursor.MOVE_CURSOR));
-    icon.setSize(icon.getPreferredSize());
-    icon.setLocation(20, 20);
+    JLabel label = createImageLabel(image);
+    label.setCursor(Cursor.getPredefinedCursor(Cursor.MOVE_CURSOR));
+    label.setSize(label.getPreferredSize());
+    label.setLocation(20, 20);
 
     JDesktopPane desktop = new JDesktopPane();
     desktop.setOpaque(false);
-    desktop.add(icon);
+    desktop.add(label);
     add(desktop);
     setPreferredSize(new Dimension(320, 240));
   }
 
-  private JLabel makeLabelIcon(BufferedImage image) {
+  private static JLabel createImageLabel(BufferedImage image) {
     MouseAdapter handler = new ComponentMoveHandler();
     return new JLabel(new ImageIcon(image)) {
       @Override public boolean contains(int x, int y) {
-        return super.contains(x, y) && ((image.getRGB(x, y) >> 24) & 0xFF) != 0;
+        // Only the opaque pixels of the image are treated as part of this label
+        return super.contains(x, y) && isOpaquePixel(image, x, y);
       }
 
       @Override public void updateUI() {
         removeMouseListener(handler);
         removeMouseMotionListener(handler);
         super.updateUI();
-        // handler = new ComponentMoveHandler();
         addMouseListener(handler);
         addMouseMotionListener(handler);
       }
     };
+  }
+
+  private static boolean isOpaquePixel(BufferedImage image, int x, int y) {
+    boolean inside = x < image.getWidth() && y < image.getHeight();
+    // The upper 8 bits of an ARGB pixel are its alpha value
+    return inside && image.getRGB(x, y) >>> 24 != 0;
   }
 
   private static BufferedImage createMissingImage() {
