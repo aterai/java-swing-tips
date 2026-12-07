@@ -16,46 +16,40 @@ public final class MainPanel extends JPanel {
     super(new BorderLayout());
     JTextArea log = new JTextArea();
 
-    JButton button1 = new JButton("Metal");
-    button1.addActionListener(e -> {
-      JFileChooser fileChooser = makeEncodingFileChooser();
-      int retValue = fileChooser.showSaveDialog(getRootPane());
-      if (retValue == JFileChooser.APPROVE_OPTION) {
-        EncodingFileChooserUI ui = (EncodingFileChooserUI) fileChooser.getUI();
-        String enc = "\nEncoding: " + ui.getSelectedEncoding();
-        log.setText(fileChooser.getSelectedFile().getAbsolutePath() + enc);
-      }
-    });
+    JButton metalButton = new JButton("Metal");
+    metalButton.addActionListener(e -> showSaveDialog(createEncodingFileChooser(), log));
 
-    JButton button2 = new JButton("Alignment: Right");
-    button2.addActionListener(e -> {
-      JFileChooser fileChooser = makeWindowsFileChooser();
-      int retValue = fileChooser.showSaveDialog(getRootPane());
-      if (retValue == JFileChooser.APPROVE_OPTION) {
-        log.setText(fileChooser.getSelectedFile().getAbsolutePath());
-      }
-    });
+    JButton windowsButton = new JButton("Alignment: Right");
+    windowsButton.addActionListener(e -> showSaveDialog(createWindowsFileChooser(), log));
 
-    JButton button3 = new JButton("Default");
-    button3.addActionListener(e -> {
-      JFileChooser fileChooser = new JFileChooser();
-      int retValue = fileChooser.showSaveDialog(getRootPane());
-      if (retValue == JFileChooser.APPROVE_OPTION) {
-        log.setText(fileChooser.getSelectedFile().getAbsolutePath());
-      }
-    });
+    JButton defaultButton = new JButton("Default");
+    defaultButton.addActionListener(e -> showSaveDialog(new JFileChooser(), log));
 
     JPanel p = new JPanel();
     p.setBorder(BorderFactory.createTitledBorder("JFileChooser"));
-    p.add(button1);
-    p.add(button2);
-    p.add(button3);
+    p.add(metalButton);
+    p.add(windowsButton);
+    p.add(defaultButton);
     add(p, BorderLayout.NORTH);
     add(new JScrollPane(log));
     setPreferredSize(new Dimension(320, 240));
   }
 
-  private JFileChooser makeEncodingFileChooser() {
+  private void showSaveDialog(JFileChooser fileChooser, JTextArea log) {
+    int retValue = fileChooser.showSaveDialog(getRootPane());
+    if (retValue == JFileChooser.APPROVE_OPTION) {
+      String path = fileChooser.getSelectedFile().getAbsolutePath();
+      // Only the Metal-based chooser has an additional encoding selector
+      if (fileChooser.getUI() instanceof EncodingFileChooserUI) {
+        EncodingFileChooserUI ui = (EncodingFileChooserUI) fileChooser.getUI();
+        log.setText(path + "\nEncoding: " + ui.getSelectedEncoding());
+      } else {
+        log.setText(path);
+      }
+    }
+  }
+
+  private static JFileChooser createEncodingFileChooser() {
     return new JFileChooser() {
       @Override public void updateUI() {
         super.updateUI();
@@ -65,7 +59,7 @@ public final class MainPanel extends JPanel {
     };
   }
 
-  private JFileChooser makeWindowsFileChooser() {
+  private static JFileChooser createWindowsFileChooser() {
     return new JFileChooser() {
       @Override public void updateUI() {
         super.updateUI();
