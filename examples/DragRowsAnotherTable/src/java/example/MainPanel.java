@@ -10,13 +10,12 @@ import java.awt.datatransfer.Transferable;
 import java.awt.datatransfer.UnsupportedFlavorException;
 import java.awt.dnd.DragSource;
 import java.io.IOException;
-import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
 import java.util.logging.Logger;
 import java.util.stream.Collectors;
-import java.util.stream.IntStream;
 import javax.swing.*;
 import javax.swing.table.DefaultTableModel;
 import javax.swing.table.TableModel;
@@ -27,15 +26,15 @@ public final class MainPanel extends JPanel {
     TableRowTransferHandler handler = new TableRowTransferHandler();
     JPanel p = new JPanel(new GridLayout(2, 1));
     p.setBorder(BorderFactory.createTitledBorder("Drag & Drop JTable"));
-    p.add(new JScrollPane(makeDragAndDropTable(handler)));
-    p.add(new JScrollPane(makeDragAndDropTable(handler)));
+    p.add(new JScrollPane(createDragAndDropTable(handler)));
+    p.add(new JScrollPane(createDragAndDropTable(handler)));
     add(p);
     setBorder(BorderFactory.createEmptyBorder(5, 5, 5, 5));
     setPreferredSize(new Dimension(320, 240));
   }
 
-  private static JTable makeDragAndDropTable(TableRowTransferHandler handler) {
-    JTable table = new JTable(makeModel());
+  private static JTable createDragAndDropTable(TableRowTransferHandler handler) {
+    JTable table = new JTable(createModel());
     table.getSelectionModel().setSelectionMode(ListSelectionModel.MULTIPLE_INTERVAL_SELECTION);
     table.setTransferHandler(handler);
     table.setDropMode(DropMode.INSERT_ROWS);
@@ -56,7 +55,7 @@ public final class MainPanel extends JPanel {
     return table;
   }
 
-  private static TableModel makeModel() {
+  private static TableModel createModel() {
     String[] columnNames = {"String", "Integer", "Boolean"};
     Object[][] data = {
         {"AAA", 12, true}, {"aaa", 1, false},
@@ -103,10 +102,10 @@ public final class MainPanel extends JPanel {
 // @see https://docs.oracle.com/javase/tutorial/uiswing/examples/dnd/DropDemoProject/src/dnd/ListTransferHandler.java
 class TableRowTransferHandler extends TransferHandler {
   protected static final DataFlavor FLAVOR = new DataFlavor(List.class, "List of items");
-  // private int[] indices;
-  private final List<Integer> indices = new ArrayList<>();
+  private int[] indices = new int[0];
   private int addIndex = -1; // Location where items were added
   private int addCount; // Number of items added.
+  private JComponent source; // The JTable where the drag started
 
   // protected TableRowTransferHandler() {
   //   super();
@@ -116,21 +115,13 @@ class TableRowTransferHandler extends TransferHandler {
 
   @Override protected Transferable createTransferable(JComponent c) {
     c.getRootPane().getGlassPane().setVisible(true);
+    source = c;
     JTable table = (JTable) c;
     DefaultTableModel model = (DefaultTableModel) table.getModel();
-    // List<Object> list = new ArrayList<>();
-    // indices = table.getSelectedRows();
-    // for (int i : indices) {
-    //   list.add(model.getDataVector().get(i));
-    // }
-    // Object[] transferredRows = list.toArray();
-    // indices = table.getSelectedRows();
-    for (int i : table.getSelectedRows()) {
-      indices.add(i);
-    }
+    indices = table.getSelectedRows();
     @SuppressWarnings("JdkObsolete")
-    List<?> transferredRows = indices.stream()
-        .map(model.getDataVector()::get)
+    List<?> transferredRows = Arrays.stream(indices)
+        .mapToObj(model.getDataVector()::get)
         .collect(Collectors.toList());
     // return new DataHandler(transferredRows, FLAVOR.getMimeType());
     return new Transferable() {
@@ -173,23 +164,25 @@ class TableRowTransferHandler extends TransferHandler {
     int index;
     if (info.isDrop()) {
       index = ((JTable.DropLocation) info.getDropLocation()).getRow();
-    } else { // dl.isInsert()) {
+    } else { // paste
       index = target.getSelectedRow();
     }
     // If it is out of range, it is appended to the end
     index = index < 0 ? max : Math.min(index, max);
     addIndex = index;
-    // target.setCursor(Cursor.getDefaultCursor());
     List<?> values = getTransferData(info);
-    Object[] type = new Object[0];
     for (Object o : values) {
       // model.insertRow(index, (Vector<?>) o);
-      model.insertRow(index, ((List<?>) o).toArray(type));
+      model.insertRow(index, ((List<?>) o).toArray());
       target.getSelectionModel().addSelectionInterval(index, index);
       index += 1;
     }
     target.requestFocusInWindow();
-    addCount = info.isDrop() ? values.size() : 0;
+    // The original rows need to be shifted only when they were dropped
+    // into the same JTable. When dropped into another JTable, addIndex
+    // refers to a row of the target, not the source.
+    boolean sameTable = Objects.equals(source, target);
+    addCount = info.isDrop() && sameTable ? values.size() : 0;
     return !values.isEmpty();
   }
 
@@ -209,19 +202,16 @@ class TableRowTransferHandler extends TransferHandler {
 
   private void cleanup(JComponent c, boolean remove) {
     c.getRootPane().getGlassPane().setVisible(false);
-    // c.setCursor(Cursor.getDefaultCursor());
-    if (remove && !indices.isEmpty()) {
-      if (addCount > 0) {
-        IntStream.range(0, indices.size())
-            .filter(i -> indices.get(i) >= addIndex)
-            .forEach(i -> indices.set(i, indices.get(i) + addCount));
-      }
+    if (remove && indices.length > 0) {
       DefaultTableModel model = (DefaultTableModel) ((JTable) c).getModel();
-      for (int i = indices.size() - 1; i >= 0; i--) {
-        model.removeRow(indices.get(i));
+      // Remove from the bottom so that the remaining indices stay valid.
+      // Rows at or after the drop location were shifted down by the inserted rows.
+      for (int i = indices.length - 1; i >= 0; i--) {
+        int idx = indices[i];
+        model.removeRow(addCount > 0 && idx >= addIndex ? idx + addCount : idx);
       }
     }
-    indices.clear();
+    indices = new int[0];
     addCount = 0;
     addIndex = -1;
   }
