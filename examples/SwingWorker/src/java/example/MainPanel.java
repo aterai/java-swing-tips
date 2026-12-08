@@ -25,7 +25,7 @@ public final class MainPanel extends JPanel {
   private final JPanel statusPanel = new JPanel(new BorderLayout());
   private final JButton runButton = new JButton("run");
   private final JButton cancelButton = new JButton("cancel");
-  private final JProgressBar bar = new JProgressBar();
+  private final JProgressBar progressBar = new JProgressBar();
   private final LoadingLabel loadingLabel = new LoadingLabel();
   private transient SwingWorker<String, String> worker;
 
@@ -33,6 +33,8 @@ public final class MainPanel extends JPanel {
     super(new BorderLayout(5, 5));
     area.setEditable(false);
     area.setLineWrap(true);
+    // Nothing to cancel until a task is started
+    cancelButton.setEnabled(false);
 
     runButton.addActionListener(e -> executeWorker());
     cancelButton.addActionListener(e ->
@@ -47,7 +49,7 @@ public final class MainPanel extends JPanel {
     add(new JScrollPane(area));
     add(box, BorderLayout.NORTH);
     add(statusPanel, BorderLayout.SOUTH);
-    statusPanel.add(bar);
+    statusPanel.add(progressBar);
     statusPanel.setVisible(false);
     setBorder(BorderFactory.createEmptyBorder(5, 5, 5, 5));
     setPreferredSize(new Dimension(320, 240));
@@ -56,8 +58,10 @@ public final class MainPanel extends JPanel {
   private final class AnimationTask extends BackgroundTask {
     @Override protected void process(List<String> chunks) {
       // System.out.println("process() is EDT?: " + EventQueue.isDispatchThread());
-      if (isDisplayable() && !isCancelled()) {
-        chunks.forEach(MainPanel.this::appendText);
+      if (isDisplayable()) {
+        if (!isCancelled()) {
+          chunks.forEach(MainPanel.this::appendText);
+        }
       } else {
         // System.out.println("process: DISPOSE_ON_CLOSE");
         cancel(true);
@@ -79,9 +83,9 @@ public final class MainPanel extends JPanel {
     cancelButton.setEnabled(true);
     loadingLabel.startAnimation();
     statusPanel.setVisible(true);
-    bar.setIndeterminate(true);
+    progressBar.setIndeterminate(true);
     worker = new AnimationTask();
-    worker.addPropertyChangeListener(new ProgressListener(bar));
+    worker.addPropertyChangeListener(new ProgressListener(progressBar));
     worker.execute();
   }
 
@@ -121,7 +125,7 @@ public final class MainPanel extends JPanel {
 }
 
 class BackgroundTask extends SwingWorker<String, String> {
-  private final Random rnd = new Random();
+  private final Random random = new Random();
 
   @Override protected String doInBackground() throws InterruptedException {
     // System.out.println("doInBackground() is EDT?: " + EventQueue.isDispatchThread());
@@ -132,18 +136,19 @@ class BackgroundTask extends SwingWorker<String, String> {
     publish("Length Of Task: " + lengthOfTask);
     publish("\n------------------------------\n");
     while (current < lengthOfTask && !isCancelled()) {
-      total += doSomething(100 * current / lengthOfTask);
       current++;
+      // Increment first so that the progress reaches 100 on the last step
+      total += doSomething(100 * current / lengthOfTask);
     }
     return String.format("Done(%dms)", total);
   }
 
   protected int doSomething(int progress) throws InterruptedException {
-    int iv = rnd.nextInt(100) + 1;
-    Thread.sleep(iv);
+    int delay = random.nextInt(100) + 1;
+    Thread.sleep(delay);
     setProgress(progress);
     publish(".");
-    return iv;
+    return delay;
   }
 
   protected String getDoneMessage() {
@@ -169,15 +174,13 @@ class ProgressListener implements PropertyChangeListener {
   }
 
   @Override public void propertyChange(PropertyChangeEvent e) {
+    boolean isProgress = "progress".equals(e.getPropertyName());
     if (!progressBar.isDisplayable() && e.getSource() instanceof SwingWorker) {
       // System.out.println("progress: DISPOSE_ON_CLOSE");
       ((SwingWorker<?, ?>) e.getSource()).cancel(true);
-    }
-    boolean isProgress = "progress".equals(e.getPropertyName());
-    if (isProgress) {
+    } else if (isProgress) {
       progressBar.setIndeterminate(false);
-      int progress = (Integer) e.getNewValue();
-      progressBar.setValue(progress);
+      progressBar.setValue((Integer) e.getNewValue());
     }
   }
 }
@@ -200,8 +203,8 @@ class LoadingLabel extends JLabel {
     removeHierarchyListener(listener);
     super.updateUI();
     listener = e -> {
-      boolean b = (e.getChangeFlags() & HierarchyEvent.DISPLAYABILITY_CHANGED) != 0;
-      if (b && !e.getComponent().isDisplayable()) {
+      boolean changed = (e.getChangeFlags() & HierarchyEvent.DISPLAYABILITY_CHANGED) != 0;
+      if (changed && !e.getComponent().isDisplayable()) {
         animator.stop();
       }
     };
@@ -262,11 +265,13 @@ class LoadingIcon implements Icon {
     g2.fillRect(0, 0, getIconWidth(), getIconHeight());
     g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
     g2.setPaint(ELLIPSE_COLOR);
-    list.forEach(s -> {
-      float alpha = running ? (list.indexOf(s) + 1f) / list.size() : .5f;
+    int size = list.size();
+    // Use the index directly instead of List#indexOf(Object) to avoid an O(n^2) search
+    for (int i = 0; i < size; i++) {
+      float alpha = running ? (i + 1f) / size : .5f;
       g2.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, alpha));
-      g2.fill(s);
-    });
+      g2.fill(list.get(i));
+    }
     g2.dispose();
   }
 
