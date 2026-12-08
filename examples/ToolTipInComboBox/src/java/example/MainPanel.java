@@ -14,7 +14,7 @@ public final class MainPanel extends JPanel {
   private MainPanel() {
     super(new BorderLayout());
     ComboBoxModel<String> model = new DefaultComboBoxModel<>(new String[] {"aaa", "bb", "c"});
-    JComboBox<String> combo = makeComboBox(model);
+    JComboBox<String> combo = createComboBox(model);
     combo.setEditable(true);
 
     JPanel p = new JPanel(new GridLayout(0, 1, 5, 5));
@@ -23,13 +23,13 @@ public final class MainPanel extends JPanel {
     p.add(new JLayer<>(combo, new ToolTipLayerUI<>()));
     p.add(Box.createVerticalStrut(10));
     p.add(new JLabel("setEditable(false)"));
-    p.add(new JLayer<>(makeComboBox(model), new ToolTipLayerUI<>()));
+    p.add(new JLayer<>(createComboBox(model), new ToolTipLayerUI<>()));
 
     add(p, BorderLayout.NORTH);
     setPreferredSize(new Dimension(320, 240));
   }
 
-  private static <E> JComboBox<E> makeComboBox(ComboBoxModel<E> model) {
+  private static <E> JComboBox<E> createComboBox(ComboBoxModel<E> model) {
     return new JComboBox<E>(model) {
       @Override public void updateUI() {
         setRenderer(null);
@@ -54,8 +54,6 @@ public final class MainPanel extends JPanel {
   private static void createAndShowGui() {
     try {
       UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName());
-      UIManager.put("example.SearchBarComboBox", "SearchBarComboBoxUI");
-      UIManager.put("SearchBarComboBoxUI", "example.BasicSearchBarComboBoxUI");
     } catch (UnsupportedLookAndFeelException ignored) {
       Toolkit.getDefaultToolkit().beep();
     } catch (ClassNotFoundException | InstantiationException | IllegalAccessException ex) {
@@ -87,6 +85,8 @@ class ToolTipLayerUI<V extends JComboBox<?>> extends LayerUI<V> {
   }
 
   @Override protected void processMouseMotionEvent(MouseEvent e, JLayer<? extends V> l) {
+    // JComboBox#setToolTipText(...) also updates the ToolTipText of all child components
+    // (ArrowButton, editor, ...), see BasicComboBoxUI#updateToolTipTextForChildren()
     JComboBox<?> c = l.getView();
     if (e.getComponent() instanceof JButton) {
       c.setToolTipText("ArrowButton");
