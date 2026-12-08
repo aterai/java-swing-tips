@@ -101,7 +101,8 @@ class FileSystemViewTree extends JTree {
   private transient FileSystemView fileSystemView;
 
   protected FileSystemViewTree() {
-    super();
+    // Create the model only once, not in updateUI() that is called on every Look&Feel change
+    super(createFileTreeModel(FileSystemView.getFileSystemView()));
   }
 
   @Override public void updateUI() {
@@ -121,14 +122,13 @@ class FileSystemViewTree extends JTree {
       Color fgc = renderer.getTextSelectionColor();
       Color bgc = tree.getBackground();
       updateColor(c, fgc, bgc, selected, rollover);
-      updateIcon(c, value, selected);
+      updateIcon(c, value);
       return c;
     });
     setOpaque(false);
     rolloverHandler = new RolloverHandler();
     addMouseListener(rolloverHandler);
     addMouseMotionListener(rolloverHandler);
-    EventQueue.invokeLater(() -> setModel(createFileTreeModel(fileSystemView)));
   }
 
   @Override protected void paintComponent(Graphics g) {
@@ -154,12 +154,16 @@ class FileSystemViewTree extends JTree {
       clearRollover();
     } else {
       int row = getRowForLocation(pt.x, pt.y);
-      boolean isPopupVisible = getComponentPopupMenu().isVisible();
-      if (rolloverRowIndex != row && !isPopupVisible) {
+      if (rolloverRowIndex != row && !isComponentPopupMenuVisible()) {
         rolloverRowIndex = row;
         repaint();
       }
     }
+  }
+
+  public boolean isComponentPopupMenuVisible() {
+    JPopupMenu popup = getComponentPopupMenu();
+    return popup != null && popup.isVisible();
   }
 
   public void clearRollover() {
@@ -184,11 +188,10 @@ class FileSystemViewTree extends JTree {
     }
   }
 
-  private void updateIcon(Component c, Object value, boolean selected) {
+  private void updateIcon(Component c, Object value) {
     if (value instanceof DefaultMutableTreeNode && c instanceof JLabel) {
       DefaultMutableTreeNode node = (DefaultMutableTreeNode) value;
       JLabel l = (JLabel) c;
-      l.setOpaque(!selected);
       Object o = node.getUserObject();
       if (o instanceof File) {
         File file = (File) o;
@@ -210,7 +213,8 @@ class FileSystemViewTree extends JTree {
       c.setBackground(bg);
     }
     if (c instanceof JComponent) {
-      ((JComponent) c).setOpaque(true);
+      // The selected rows are painted across the full width in paintComponent(...)
+      ((JComponent) c).setOpaque(!selected);
     }
   }
 
@@ -249,8 +253,7 @@ class RolloverHandler extends MouseAdapter {
     if (c instanceof FileSystemViewTree) {
       FileSystemViewTree tree = (FileSystemViewTree) c;
       // Opening the JPopupMenu fires mouseExited, so keep the rollover row while it is visible
-      boolean isPopupVisible = tree.getComponentPopupMenu().isVisible();
-      if (!isPopupVisible) {
+      if (!tree.isComponentPopupMenuVisible()) {
         tree.clearRollover();
       }
     }
