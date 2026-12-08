@@ -26,37 +26,43 @@ public final class MainPanel extends JPanel {
       path = "html.missingImage";
       icon = UIManager.getIcon(path);
     }
-    JLabel label = new JLabel("test");
-    label.setIcon(icon);
 
     String title1 = String.format("<html><img src='%s' />test", path);
-    add(makeComponent(title1, BorderFactory.createTitledBorder(title1)));
+    add(createComponent(title1, BorderFactory.createTitledBorder(title1)));
 
-    String img = String.format("<img src='%s'/>", path);
-    String tbl = "<table cellpadding='0'>";
-    String title2 = String.format("<html>%s<tr><td>%s</td><td>test</td></tr>", tbl, img);
-    add(makeComponent(title2, BorderFactory.createTitledBorder(title2)));
+    String img = String.format("<img src='%s' />", path);
+    String tr = String.format("<tr><td>%s</td><td>test</td></tr>", img);
+    String title2 = String.format("<html><table cellpadding='0'>%s</table>", tr);
+    add(createComponent(title2, BorderFactory.createTitledBorder(title2)));
 
-    add(makeComponent("TitledBorder#paintBorder(...)", new TitledBorder("  test") {
+    // Leading spaces in the title make room for the icon painted at a fixed position
+    add(createComponent("TitledBorder#paintBorder(...)", new TitledBorder("  test") {
       @Override public void paintBorder(Component c, Graphics g, int x, int y, int width, int height) {
         super.paintBorder(c, g, x, y, width, height);
-        icon.paintIcon(c, g, 5, 0);
+        icon.paintIcon(c, g, x + 5, y);
       }
     }));
 
-    Border bdr = new ComponentTitledBorder(label, UIManager.getBorder("TitledBorder.border"));
-    add(makeComponent("ComponentTitledBorder", bdr));
+    JLabel label = new JLabel("test", icon, SwingConstants.LEADING);
+    Border border = new ComponentTitledBorder(label, UIManager.getBorder("TitledBorder.border"));
+    add(createComponent("ComponentTitledBorder", border));
 
     setBorder(BorderFactory.createEmptyBorder(5, 5, 5, 5));
     setPreferredSize(new Dimension(320, 240));
   }
 
-  private static Component makeComponent(String str, Border border) {
-    JLabel l = new JLabel();
-    l.setBorder(border);
-    l.putClientProperty("html.disable", true);
-    l.setText(str);
-    return l;
+  private static Component createComponent(String text, Border border) {
+    JLabel label = new JLabel();
+    // Show the HTML title string as plain text
+    label.putClientProperty("html.disable", true);
+    label.setText(text);
+    // Set the border on a wrapper panel: since JDK-8349111 (JDK 11.0.28, 17.0.16, 21.0.8,
+    // 24.0.2, 25 and later), TitledBorder copies the "html.disable" client property
+    // of the bordered component to its title label
+    JPanel panel = new JPanel(new BorderLayout());
+    panel.setBorder(border);
+    panel.add(label);
+    return panel;
   }
 
   public static void main(String[] args) {
@@ -81,7 +87,7 @@ public final class MainPanel extends JPanel {
   }
 }
 
-class ComponentTitledBorder implements Border, SwingConstants {
+class ComponentTitledBorder implements Border {
   private static final int OFFSET = 5;
   private final Component comp;
   private final Border border;
@@ -102,19 +108,20 @@ class ComponentTitledBorder implements Border, SwingConstants {
     if (c instanceof Container) {
       Insets borderInsets = border.getBorderInsets(c);
       Insets insets = getBorderInsets(c);
-      int temp = (insets.top - borderInsets.top) / 2;
-      border.paintBorder(c, g, x, y + temp, width, height - temp);
+      // Center the inner border line vertically on the title component
+      int offsetY = (insets.top - borderInsets.top) / 2;
+      border.paintBorder(c, g, x, y + offsetY, width, height - offsetY);
       Dimension size = comp.getPreferredSize();
-      Rectangle rect = new Rectangle(OFFSET, 0, size.width, size.height);
+      Rectangle rect = new Rectangle(x + OFFSET, y, size.width, size.height);
+      // SwingUtilities#paintComponent(...) also sets the bounds of the component
       SwingUtilities.paintComponent(g, comp, (Container) c, rect);
-      comp.setBounds(rect);
     }
   }
 
   @Override public Insets getBorderInsets(Component c) {
     Dimension size = comp.getPreferredSize();
-    Insets insets = border.getBorderInsets(c);
-    insets.top = Math.max(insets.top, size.height);
-    return insets;
+    Insets i = border.getBorderInsets(c);
+    // Return a new Insets instead of modifying the one returned by the inner border
+    return new Insets(Math.max(i.top, size.height), i.left, i.bottom, i.right);
   }
 }
