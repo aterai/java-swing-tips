@@ -44,7 +44,7 @@ public final class MainPanel extends JPanel {
       JFileChooser fileChooser = new JFileChooser() {
         @Override protected JDialog createDialog(Component parent) { // throws HeadlessException {
           JDialog dialog = super.createDialog(parent);
-          dialog.setIconImage(createImage(16, Color.WHITE));
+          dialog.setIconImage(MainPanel.createImage(16, Color.WHITE));
           return dialog;
         }
       };
