@@ -38,7 +38,7 @@ public final class MainPanel extends JPanel {
     JTabbedPane tabs = new JTabbedPane();
     tabs.addTab("Tab 1", tab1panel);
     tabs.addTab("Tab 2", tab2panel);
-    tabs.addTab("Tab 3", makeAlphaContainer(tab3panel));
+    tabs.addTab("Tab 3", createAlphaContainer(tab3panel));
 
     JMenuBar mb = new JMenuBar();
     mb.add(LookAndFeelUtils.createLookAndFeelMenu());
@@ -69,22 +69,21 @@ public final class MainPanel extends JPanel {
     UIManager.put("TabbedPane.contentAreaColor", fgc);
     UIManager.put("TabbedPane.selected", fgc);
     UIManager.put("TabbedPane.selectHighlight", fgc);
-    // UIManager.put("TabbedPane.borderHighlightColor", fgc); // Do not work
-    // Maybe "TabbedPane.borderHightlightColor" is a typo,
-    // but this is defined in MetalTabbedPaneUI
+    // UIManager.put("TabbedPane.borderHighlightColor", fgc); // does not work
+    // "TabbedPane.borderHightlightColor" is probably a typo,
+    // but it is the key actually used by MetalTabbedPaneUI
     UIManager.put("TabbedPane.borderHightlightColor", fgc);
   }
 
   private static Image getImage() {
     ClassLoader cl = Thread.currentThread().getContextClassLoader();
     return Optional.ofNullable(cl.getResource("example/test.png")).map(url -> {
-      Image img;
+      // ImageIO.read(...) may return null, which Optional#map treats as empty
       try (InputStream s = url.openStream()) {
-        img = ImageIO.read(s);
+        return ImageIO.read(s);
       } catch (IOException ex) {
-        img = createMissingImage();
+        return createMissingImage();
       }
-      return img;
     }).orElseGet(MainPanel::createMissingImage);
   }
 
@@ -99,7 +98,7 @@ public final class MainPanel extends JPanel {
     return bi;
   }
 
-  private static Container makeAlphaContainer(JComponent component) {
+  private static Container createAlphaContainer(JComponent component) {
     Container c = new JPanel(new BorderLayout()) {
       @Override public boolean isOpaque() {
         return false;
@@ -197,7 +196,7 @@ final class LookAndFeelUtils {
     JMenu menu = new JMenu("LookAndFeel");
     ButtonGroup buttonGroup = new ButtonGroup();
     for (UIManager.LookAndFeelInfo info : UIManager.getInstalledLookAndFeels()) {
-      AbstractButton b = makeButton(info);
+      AbstractButton b = createButton(info);
       initLookAndFeelAction(info, b);
       menu.add(b);
       buttonGroup.add(b);
@@ -205,7 +204,7 @@ final class LookAndFeelUtils {
     return menu;
   }
 
-  private static AbstractButton makeButton(UIManager.LookAndFeelInfo info) {
+  private static AbstractButton createButton(UIManager.LookAndFeelInfo info) {
     boolean selected = info.getClassName().equals(lookAndFeel);
     return new JRadioButtonMenuItem(info.getName(), selected);
   }
