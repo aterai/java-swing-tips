@@ -101,14 +101,13 @@ public final class MainPanel extends JPanel {
 
     @Override protected void paintComponent(Graphics g) {
       super.paintComponent(g);
-      Component c = SwingUtilities.getUnwrappedParent(this);
-      if (c instanceof JComponent) {
+      Component parent = SwingUtilities.getUnwrappedParent(this);
+      if (parent instanceof JComponent) {
         Graphics2D g2 = (Graphics2D) g.create();
-        JComponent p = (JComponent) c;
-        g2.translate(-getLocation().x + p.getInsets().left, 0);
+        // Shift the origin to the left edge of the JSplitPane so that both images overlap
+        g2.translate(-getX() + ((JComponent) parent).getInsets().left, 0);
         int iw = image.getWidth(this);
         int ih = image.getHeight(this);
-        Component parent = SwingUtilities.getUnwrappedParent(this);
         Point center = calcCenterOffset(parent.getSize(), iw, ih);
         g2.drawImage(image, center.x, center.y, iw, ih, this);
         g2.dispose();
@@ -139,17 +138,17 @@ public final class MainPanel extends JPanel {
 }
 
 class DividerLocationDragLayerUI extends LayerUI<JSplitPane> {
-  public static final double THUMB_RADIUS = 25d;
-  public static final double ARROW_SIZE = 8d;
-  public static final int ICON_GAP_DIVISOR = 5;
+  private static final double THUMB_RADIUS = 25d;
+  private static final double ARROW_SIZE = 8d;
+  private static final Color THUMB_COLOR = new Color(0x64_FF_64_64, true);
   private final Point startPt = new Point();
-  private final Cursor dc = Cursor.getDefaultCursor();
-  private final Cursor wc = Cursor.getPredefinedCursor(Cursor.W_RESIZE_CURSOR);
+  private final Cursor defaultCursor = Cursor.getDefaultCursor();
+  private final Cursor resizeCursor = Cursor.getPredefinedCursor(Cursor.W_RESIZE_CURSOR);
   private final Ellipse2D thumb = new Ellipse2D.Double();
   private int dividerLocation;
-  private boolean isDragging;
-  private boolean isEnter;
-  private boolean isCustomDivider;
+  private boolean dragging;
+  private boolean rollover;
+  private boolean customDivider;
 
   @Override public void installUI(JComponent c) {
     super.installUI(c);
@@ -168,13 +167,13 @@ class DividerLocationDragLayerUI extends LayerUI<JSplitPane> {
 
   @Override public void paint(Graphics g, JComponent c) {
     super.paint(g, c);
-    if ((isEnter || isDragging) && c instanceof JLayer) {
+    if ((rollover || dragging) && c instanceof JLayer) {
       updateThumbLocation((JSplitPane) ((JLayer<?>) c).getView(), thumb);
       Graphics2D g2 = (Graphics2D) g.create();
       g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-      g2.setPaint(new Color(0x64_FF_64_64, true));
+      g2.setPaint(THUMB_COLOR);
       g2.fill(thumb);
-      if (isCustomDivider) {
+      if (customDivider) {
         paintCustomDivider(g2);
       }
       g2.dispose();
@@ -197,30 +196,31 @@ class DividerLocationDragLayerUI extends LayerUI<JSplitPane> {
     triangle.moveTo(mx, cy - ARROW_SIZE);
     triangle.lineTo(mx - ARROW_SIZE, cy);
     triangle.lineTo(mx, cy + ARROW_SIZE);
-    triangle.lineTo(mx, cy - ARROW_SIZE);
     triangle.closePath();
     g2.fill(triangle);
 
+    // Mirror the line and the arrow to the opposite side by rotating
+    // 180 degrees around the center
     AffineTransform at = AffineTransform.getQuadrantRotateInstance(2, cx, cy);
     g2.draw(at.createTransformedShape(line));
     g2.fill(at.createTransformedShape(triangle));
   }
 
-  public void setCustomDividerEnabled(boolean flg) {
-    this.isCustomDivider = flg;
+  public void setCustomDividerEnabled(boolean enabled) {
+    this.customDivider = enabled;
   }
 
   @Override protected void processMouseEvent(MouseEvent e, JLayer<? extends JSplitPane> l) {
     JSplitPane splitPane = l.getView();
     switch (e.getID()) {
       case MouseEvent.MOUSE_ENTERED:
-        isEnter = true;
+        rollover = true;
         break;
       case MouseEvent.MOUSE_EXITED:
-        isEnter = false;
+        rollover = false;
         break;
       case MouseEvent.MOUSE_RELEASED:
-        isDragging = false;
+        dragging = false;
         break;
       case MouseEvent.MOUSE_PRESSED:
         handleMousePressed(e, splitPane);
@@ -230,9 +230,9 @@ class DividerLocationDragLayerUI extends LayerUI<JSplitPane> {
     }
     // // Java 14:
     // switch (e.getID()) {
-    //   case MouseEvent.MOUSE_ENTERED -> isEnter = true;
-    //   case MouseEvent.MOUSE_EXITED  -> isEnter = false;
-    //   case MouseEvent.MOUSE_RELEASED -> isDragging = false;
+    //   case MouseEvent.MOUSE_ENTERED -> rollover = true;
+    //   case MouseEvent.MOUSE_EXITED  -> rollover = false;
+    //   case MouseEvent.MOUSE_RELEASED -> dragging = false;
     //   case MouseEvent.MOUSE_PRESSED -> handleMousePressed(e, splitPane);
     // }
     splitPane.repaint();
@@ -242,28 +242,30 @@ class DividerLocationDragLayerUI extends LayerUI<JSplitPane> {
     Component c = e.getComponent();
     if (isDraggableComponent(splitPane, c)) {
       Point pt = SwingUtilities.convertPoint(c, e.getPoint(), splitPane);
-      isDragging = thumb.contains(pt);
-      startPt.setLocation(SwingUtilities.convertPoint(c, e.getPoint(), splitPane));
+      dragging = thumb.contains(pt);
+      startPt.setLocation(pt);
       dividerLocation = splitPane.getDividerLocation();
     }
   }
 
   @Override protected void processMouseMotionEvent(MouseEvent e, JLayer<? extends JSplitPane> l) {
-    JSplitPane sp = l.getView();
+    JSplitPane splitPane = l.getView();
     Component c = e.getComponent();
-    Point pt = SwingUtilities.convertPoint(c, e.getPoint(), sp);
+    // The thumb is in JSplitPane coordinates, so convert from the source component
+    Point pt = SwingUtilities.convertPoint(c, e.getPoint(), splitPane);
     int id = e.getID();
     if (id == MouseEvent.MOUSE_MOVED) {
-      sp.setCursor(thumb.contains(e.getPoint()) ? wc : dc);
-    } else if (isDragging && isDraggableComponent(sp, c) && id == MouseEvent.MOUSE_DRAGGED) {
-      boolean isHorizontal = sp.getOrientation() == JSplitPane.HORIZONTAL_SPLIT;
-      int delta = isHorizontal ? pt.x - startPt.x : pt.y - startPt.y;
-      sp.setDividerLocation(Math.max(0, dividerLocation + delta));
+      splitPane.setCursor(thumb.contains(pt) ? resizeCursor : defaultCursor);
+    } else if (dragging && isDraggableComponent(splitPane, c) && id == MouseEvent.MOUSE_DRAGGED) {
+      boolean horizontal = splitPane.getOrientation() == JSplitPane.HORIZONTAL_SPLIT;
+      int delta = horizontal ? pt.x - startPt.x : pt.y - startPt.y;
+      splitPane.setDividerLocation(Math.max(0, dividerLocation + delta));
     }
   }
 
-  private static boolean isDraggableComponent(JSplitPane sp, Component c) {
-    return Objects.equals(sp, c) || Objects.equals(sp, SwingUtilities.getUnwrappedParent(c));
+  private static boolean isDraggableComponent(JSplitPane splitPane, Component c) {
+    return Objects.equals(splitPane, c)
+        || Objects.equals(splitPane, SwingUtilities.getUnwrappedParent(c));
   }
 
   private static void updateThumbLocation(JSplitPane splitPane, Ellipse2D thumb) {
@@ -279,11 +281,13 @@ class DividerLocationDragLayerUI extends LayerUI<JSplitPane> {
 }
 
 class MissingIcon implements Icon {
+  private static final int GAP_DIVISOR = 5;
+
   @Override public void paintIcon(Component c, Graphics g, int x, int y) {
     Graphics2D g2 = (Graphics2D) g.create();
     int w = getIconWidth();
     int h = getIconHeight();
-    int gap = w / DividerLocationDragLayerUI.ICON_GAP_DIVISOR;
+    int gap = w / GAP_DIVISOR;
     g2.setColor(Color.ORANGE);
     g2.translate(x, y);
     g2.fillRect(0, 0, w, h);
