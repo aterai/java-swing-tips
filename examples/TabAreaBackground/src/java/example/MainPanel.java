@@ -9,15 +9,14 @@ import java.awt.event.ItemEvent;
 import java.awt.event.KeyEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
+import java.util.LinkedHashMap;
 import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
 import javax.swing.*;
-// import javax.swing.plaf.ComponentUI;
 
 public final class MainPanel extends JPanel {
   private MainPanel() {
     super(new BorderLayout());
-    Map<String, Color> map = makeDefaultsMap();
+    Map<String, Color> map = createDefaultsMap();
     // for (Map.Entry<String, Color> entry: map.entrySet()) {
     //   UIManager.put(entry.getKey(), entry.getValue());
     // }
@@ -27,21 +26,20 @@ public final class MainPanel extends JPanel {
     c.anchor = GridBagConstraints.LINE_START;
     c.gridx = GridBagConstraints.REMAINDER;
 
-    JComboBox<String> combo = makeComboBox(map);
+    JComboBox<String> combo = createComboBox(map);
     JCheckBox opaque = new JCheckBox("JTabbedPane#setOpaque", true);
     JPanel p = new JPanel(new GridBagLayout());
     p.add(opaque, c);
     p.add(combo, c);
 
-    JTabbedPane tabs = makeTabbedPane();
+    JTabbedPane tabs = createTabbedPane();
     opaque.addActionListener(e -> {
-      tabs.setOpaque(((JCheckBox) e.getSource()).isSelected());
+      tabs.setOpaque(opaque.isSelected());
       tabs.repaint();
     });
     combo.addItemListener(e -> {
       if (e.getStateChange() == ItemEvent.SELECTED) {
-        map.forEach(UIManager::put);
-        UIManager.put(e.getItem(), Color.GREEN);
+        highlightColorKey(map, e.getItem());
         // JComboBox: by UP/DOWN keys NullPointerException at
         // BasicComboBoxUI.selectNextPossibleValue(BasicComboBoxUI.java:1128)
         // SwingUtilities.updateComponentTreeUI(tabs);
@@ -59,12 +57,23 @@ public final class MainPanel extends JPanel {
     tabs.setMnemonicAt(2, KeyEvent.VK_B);
     tabs.setMnemonicAt(3, KeyEvent.VK_P);
 
-    EventQueue.invokeLater(() -> updateTabColor(tabs, tabs.getSelectedIndex(), -1));
+    // The ChangeListener is fired only when the first tab is added,
+    // so update the foreground colors of all tabs here
+    updateTabColor(tabs, tabs.getSelectedIndex(), -1);
     add(tabs);
     setPreferredSize(new Dimension(320, 240));
   }
 
-  private static Map<String, Color> makeDefaultsMap() {
+  private static void highlightColorKey(Map<String, Color> map, Object key) {
+    // Restore the default colors, then highlight only the selected key
+    map.forEach(UIManager::put);
+    if (map.containsKey(key)) {
+      UIManager.put(key, Color.GREEN);
+    }
+  }
+
+  @SuppressWarnings("PMD.UseConcurrentHashMap")
+  private static Map<String, Color> createDefaultsMap() {
     // Insets
     // UIManager.put("TabbedPane.tabInsets", new Insets(8, 8, 8, 8));
     // UIManager.put("TabbedPane.tabAreaInsets", new Insets(8, 8, 8, 8));
@@ -90,7 +99,8 @@ public final class MainPanel extends JPanel {
     // UIManager.put("TabbedPane.tabsOpaque", Boolean.FALSE);
     // UIManager.put("TabbedPane.contentOpaque", Boolean.FALSE);
 
-    Map<String, Color> map = new ConcurrentHashMap<>();
+    // Keep the insertion order for the JComboBox items
+    Map<String, Color> map = new LinkedHashMap<>();
     map.put("TabbedPane.darkShadow", Color.GRAY);
     map.put("TabbedPane.light", Color.GRAY);
     map.put("TabbedPane.tabAreaBackground", Color.GRAY);
@@ -110,7 +120,7 @@ public final class MainPanel extends JPanel {
     return map;
   }
 
-  private static JTabbedPane makeTabbedPane() {
+  private static JTabbedPane createTabbedPane() {
     JTabbedPane tabs = new JTabbedPane();
     // tabs.setBackground(Color.GREEN);
     tabs.setOpaque(true);
@@ -118,26 +128,34 @@ public final class MainPanel extends JPanel {
       JTabbedPane t = (JTabbedPane) e.getSource();
       updateTabColor(t, t.getSelectedIndex(), -1);
     });
-    tabs.addMouseMotionListener(new MouseAdapter() {
+    MouseAdapter handler = new MouseAdapter() {
       @Override public void mouseMoved(MouseEvent e) {
         JTabbedPane t = (JTabbedPane) e.getComponent();
         updateTabColor(t, t.getSelectedIndex(), t.indexAtLocation(e.getX(), e.getY()));
       }
-    });
+
+      @Override public void mouseExited(MouseEvent e) {
+        // Clear the rollover color when the mouse cursor leaves the JTabbedPane
+        JTabbedPane t = (JTabbedPane) e.getComponent();
+        updateTabColor(t, t.getSelectedIndex(), -1);
+      }
+    };
+    tabs.addMouseListener(handler);
+    tabs.addMouseMotionListener(handler);
     return tabs;
   }
 
-  public static void updateTabColor(JTabbedPane t, int si, int tgt) {
-    for (int i = 0; i < t.getTabCount(); i++) {
-      t.setForegroundAt(i, getTabTabForeground(i, si, tgt));
+  private static void updateTabColor(JTabbedPane tabs, int selectedIndex, int rolloverIndex) {
+    for (int i = 0; i < tabs.getTabCount(); i++) {
+      tabs.setForegroundAt(i, getTabForeground(i, selectedIndex, rolloverIndex));
     }
   }
 
-  private static Color getTabTabForeground(int i, int selected, int cursor) {
+  private static Color getTabForeground(int index, int selectedIndex, int rolloverIndex) {
     Color color;
-    if (i == selected) {
+    if (index == selectedIndex) {
       color = Color.BLACK;
-    } else if (i == cursor) {
+    } else if (index == rolloverIndex) {
       color = Color.ORANGE;
     } else {
       color = Color.WHITE;
@@ -145,7 +163,7 @@ public final class MainPanel extends JPanel {
     return color;
   }
 
-  private static JComboBox<String> makeComboBox(Map<String, Color> map) {
+  private static JComboBox<String> createComboBox(Map<String, Color> map) {
     DefaultComboBoxModel<String> model = new DefaultComboBoxModel<>();
     model.addElement("gray-white");
     map.forEach((key, value) -> model.addElement(key));
