@@ -35,9 +35,9 @@ public final class MainPanel extends JPanel {
     tabs.getTabArea().setComponentPopupMenu(popup);
     add(tabs);
 
-    JMenuBar mb = new JMenuBar();
-    mb.add(LookAndFeelUtils.createLookAndFeelMenu());
-    EventQueue.invokeLater(() -> getRootPane().setJMenuBar(mb));
+    JMenuBar menuBar = new JMenuBar();
+    menuBar.add(LookAndFeelUtils.createLookAndFeelMenu());
+    EventQueue.invokeLater(() -> getRootPane().setJMenuBar(menuBar));
 
     setBorder(BorderFactory.createEmptyBorder(5, 5, 5, 5));
     setPreferredSize(new Dimension(320, 240));
@@ -68,24 +68,24 @@ public final class MainPanel extends JPanel {
 class CardLayoutTabbedPane extends JPanel {
   private final CardLayout cardLayout = new CardLayout();
   private final JPanel tabPanel = new JPanel(new FlowLayout(FlowLayout.LEADING, 0, 0));
-  private final JPanel contentsPanel = new JPanel(cardLayout);
-  private final JButton hiddenTabs = new JButton("⊽");
+  private final JPanel contentPanel = new JPanel(cardLayout);
+  private final JButton hiddenTabsButton = new JButton("⊽");
   private final ButtonGroup group = new ButtonGroup();
   private final JScrollPane tabArea = new TabAreaScroller(tabPanel);
 
   protected CardLayoutTabbedPane() {
     super(new BorderLayout());
     tabPanel.setInheritsPopupMenu(true);
-    hiddenTabs.setFont(hiddenTabs.getFont().deriveFont(8f));
-    hiddenTabs.setBorder(BorderFactory.createEmptyBorder(2, 8, 2, 8));
-    hiddenTabs.setOpaque(false);
-    hiddenTabs.setFocusable(false);
-    hiddenTabs.setContentAreaFilled(false);
+    hiddenTabsButton.setFont(hiddenTabsButton.getFont().deriveFont(8f));
+    hiddenTabsButton.setBorder(BorderFactory.createEmptyBorder(2, 8, 2, 8));
+    hiddenTabsButton.setOpaque(false);
+    hiddenTabsButton.setFocusable(false);
+    hiddenTabsButton.setContentAreaFilled(false);
     JPanel header = new JPanel(new BorderLayout());
     header.add(new JLayer<>(tabArea, new HorizontalScrollLayerUI()));
-    header.add(hiddenTabs, BorderLayout.EAST);
+    header.add(hiddenTabsButton, BorderLayout.EAST);
     add(header, BorderLayout.NORTH);
-    add(contentsPanel);
+    add(contentPanel);
   }
 
   @Override public final Component add(Component comp) {
@@ -109,8 +109,8 @@ class CardLayoutTabbedPane extends JPanel {
     tab.addMouseListener(new MouseAdapter() {
       @Override public void mousePressed(MouseEvent e) {
         if (SwingUtilities.isLeftMouseButton(e)) {
-          ((AbstractButton) e.getComponent()).setSelected(true);
-          cardLayout.show(contentsPanel, title);
+          tab.setSelected(true);
+          cardLayout.show(contentPanel, title);
         }
       }
     });
@@ -118,7 +118,6 @@ class CardLayoutTabbedPane extends JPanel {
 
     JLabel label = new JLabel(title, icon, SwingConstants.LEADING);
     label.setForeground(Color.WHITE);
-    label.setIcon(icon);
     label.setOpaque(false);
 
     tab.add(label);
@@ -126,13 +125,13 @@ class CardLayoutTabbedPane extends JPanel {
     return tab;
   }
 
-  private JButton createCloseButton(Container tab, Component c) {
+  private JButton createCloseButton(AbstractButton tab, Component content) {
     JButton close = new JButton(new CloseTabIcon(new Color(0xB0_B0_B0))) {
       @Override public Dimension getPreferredSize() {
         return new Dimension(12, 12);
       }
     };
-    close.addActionListener(e -> removeTab(tab, c));
+    close.addActionListener(e -> removeTab(tab, content));
     close.setBorder(BorderFactory.createEmptyBorder());
     close.setFocusable(false);
     close.setOpaque(false);
@@ -145,20 +144,23 @@ class CardLayoutTabbedPane extends JPanel {
   public void addTab(String title, Icon icon, Component comp) {
     JComponent tab = createTabComponent(title, icon, comp);
     tabPanel.add(tab);
-    contentsPanel.add(comp, title);
-    cardLayout.show(contentsPanel, title);
+    contentPanel.add(comp, title);
+    cardLayout.show(contentPanel, title);
     EventQueue.invokeLater(() -> tabPanel.scrollRectToVisible(tab.getBounds()));
   }
 
-  public void removeTab(Container tab, Component c) {
+  public void removeTab(AbstractButton tab, Component content) {
+    final boolean wasSelected = tab.isSelected();
+    group.remove(tab); // release the reference held by the ButtonGroup
     tabPanel.remove(tab);
-    contentsPanel.remove(c);
-    boolean oneOrMore = tabPanel.getComponentCount() > 1;
-    if (oneOrMore) {
-      TabButton tabButton = (TabButton) tabPanel.getComponent(0);
-      tabButton.setSelected(true);
-      tabPanel.scrollRectToVisible(tabButton.getBounds());
-      cardLayout.first(contentsPanel);
+    contentPanel.remove(content);
+    // Select the first tab only when the removed tab was the selected one,
+    // including the case where just one tab remains
+    if (wasSelected && tabPanel.getComponentCount() > 0) {
+      AbstractButton first = (AbstractButton) tabPanel.getComponent(0);
+      first.setSelected(true);
+      tabPanel.scrollRectToVisible(first.getBounds());
+      cardLayout.first(contentPanel);
     }
     tabPanel.revalidate();
     tabPanel.repaint();
@@ -170,13 +172,14 @@ class CardLayoutTabbedPane extends JPanel {
 
   @Override public void doLayout() {
     BoundedRangeModel m = tabArea.getHorizontalScrollBar().getModel();
-    hiddenTabs.setVisible(m.getMaximum() - m.getExtent() > 0);
+    // Some tabs are hidden if the horizontal scroll bar has room to scroll
+    hiddenTabsButton.setVisible(m.getMaximum() - m.getExtent() > 0);
     super.doLayout();
   }
 }
 
 class TabAreaScroller extends JScrollPane {
-  public static final int TABAREA_SIZE = 28;
+  public static final int TAB_AREA_HEIGHT = 28;
 
   protected TabAreaScroller(Component view) {
     super(view);
@@ -207,7 +210,7 @@ class TabAreaScroller extends JScrollPane {
 
   @Override public Dimension getPreferredSize() {
     Dimension d = super.getPreferredSize();
-    d.height = TABAREA_SIZE;
+    d.height = TAB_AREA_HEIGHT;
     return d;
   }
 }
@@ -228,7 +231,7 @@ class TabButton extends JToggleButton {
 
   @Override public void updateUI() {
     super.updateUI();
-    setBorder(BorderFactory.createEmptyBorder(2, 4, 4, 4));
+    setBorder(EMPTY_BORDER);
     setContentAreaFilled(false);
     setFocusPainted(false);
     setOpaque(true);
@@ -236,7 +239,7 @@ class TabButton extends JToggleButton {
 
   @Override public Dimension getPreferredSize() {
     Dimension d = super.getPreferredSize();
-    d.height = TabAreaScroller.TABAREA_SIZE;
+    d.height = TabAreaScroller.TAB_AREA_HEIGHT;
     return d;
   }
 
@@ -394,7 +397,7 @@ class OverlappedScrollBarUI extends BasicScrollBarUI {
 }
 
 class HorizontalScrollLayerUI extends LayerUI<JScrollPane> {
-  private boolean isDragging;
+  private boolean dragging;
 
   @Override public void installUI(JComponent c) {
     super.installUI(c);
@@ -418,13 +421,13 @@ class HorizontalScrollLayerUI extends LayerUI<JScrollPane> {
         hsb.setVisible(true);
         break;
       case MouseEvent.MOUSE_EXITED:
-        if (!isDragging) {
+        if (!dragging) {
           hsb.setVisible(false);
         }
         break;
       case MouseEvent.MOUSE_RELEASED:
-        if (isDragging) {
-          isDragging = false;
+        if (dragging) {
+          dragging = false;
           hsb.setVisible(false);
         }
         break;
@@ -435,7 +438,7 @@ class HorizontalScrollLayerUI extends LayerUI<JScrollPane> {
 
   @Override protected void processMouseMotionEvent(MouseEvent e, JLayer<? extends JScrollPane> l) {
     if (e.getID() == MouseEvent.MOUSE_DRAGGED) {
-      isDragging = true;
+      dragging = true;
     }
   }
 
@@ -445,8 +448,8 @@ class HorizontalScrollLayerUI extends LayerUI<JScrollPane> {
     JViewport viewport = scroll.getViewport();
     Rectangle rect = viewport.getViewRect();
     rect.translate(hsb.getBlockIncrement() * e.getWheelRotation(), 0);
-    JComponent v = (JComponent) SwingUtilities.getUnwrappedView(viewport);
-    v.scrollRectToVisible(rect);
+    JComponent view = (JComponent) SwingUtilities.getUnwrappedView(viewport);
+    view.scrollRectToVisible(rect);
   }
 }
 
