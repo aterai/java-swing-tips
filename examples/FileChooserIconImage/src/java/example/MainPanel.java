@@ -9,6 +9,7 @@ import java.awt.font.FontRenderContext;
 import java.awt.font.TextLayout;
 import java.awt.geom.AffineTransform;
 import java.awt.geom.Ellipse2D;
+import java.awt.geom.Rectangle2D;
 import java.awt.image.BufferedImage;
 import java.util.Arrays;
 import java.util.List;
@@ -41,13 +42,7 @@ public final class MainPanel extends JPanel {
 
     JButton button2 = new JButton("createImage(16, Color.WHITE)");
     button2.addActionListener(e -> {
-      JFileChooser fileChooser = new JFileChooser() {
-        @Override protected JDialog createDialog(Component parent) { // throws HeadlessException {
-          JDialog dialog = super.createDialog(parent);
-          dialog.setIconImage(MainPanel.createImage(16, Color.WHITE));
-          return dialog;
-        }
-      };
+      JFileChooser fileChooser = createFileChooser(createImage(16, Color.WHITE));
       fileChooser.showOpenDialog(getRootPane());
     });
 
@@ -64,6 +59,18 @@ public final class MainPanel extends JPanel {
     setPreferredSize(new Dimension(320, 240));
   }
 
+  // There is no method to set the window icon of a JFileChooser directly,
+  // so override createDialog(...) and set the icon on the JDialog it creates.
+  private static JFileChooser createFileChooser(Image icon) {
+    return new JFileChooser() {
+      @Override protected JDialog createDialog(Component parent) { // throws HeadlessException {
+        JDialog dialog = super.createDialog(parent);
+        dialog.setIconImage(icon);
+        return dialog;
+      }
+    };
+  }
+
   public static Image createImage(int size, Color color) {
     // BufferedImage image = new BufferedImage(size, size, BufferedImage.TYPE_INT_RGB);
     BufferedImage image = new BufferedImage(size, size, BufferedImage.TYPE_INT_ARGB);
@@ -75,7 +82,8 @@ public final class MainPanel extends JPanel {
     Font font = g2.getFont().deriveFont(AffineTransform.getScaleInstance(.8, 1d));
     Shape s = new TextLayout(Integer.toString(size), font, frc).getOutline(null);
     g2.setPaint(Color.BLACK);
-    Rectangle b = s.getBounds();
+    // Use the precise bounds to center the text outline
+    Rectangle2D b = s.getBounds2D();
     double cx = size / 2d - b.getCenterX();
     double cy = size / 2d - b.getCenterY();
     AffineTransform toCenterAt = AffineTransform.getTranslateInstance(cx, cy);
