@@ -29,7 +29,7 @@ public final class MainPanel {
     /* Singleton */
   }
 
-  private static void addLabel(JPanel p) {
+  private static void addLabels(JPanel p) {
     p.add(new JLabel(UIManager.getIcon("OptionPane.warningIcon")));
     p.add(new JLabel(UIManager.getIcon("OptionPane.questionIcon")));
     p.add(new JLabel(UIManager.getIcon("OptionPane.informationIcon")));
@@ -58,9 +58,9 @@ public final class MainPanel {
     });
 
     DragPanel p1 = new DragPanel();
-    addLabel(p1);
+    addLabels(p1);
     DragPanel p2 = new DragPanel();
-    MouseListener handler = new Handler();
+    MouseListener handler = new DragStartHandler();
     LabelTransferHandler th = new LabelTransferHandler();
     Stream.of(p1, p2).forEach(p -> {
       p.addMouseListener(handler);
@@ -94,7 +94,7 @@ class DragPanel extends JPanel {
   }
 }
 
-class Handler extends MouseAdapter {
+class DragStartHandler extends MouseAdapter {
   @Override public void mousePressed(MouseEvent e) {
     DragPanel p = (DragPanel) e.getComponent();
     Component c = SwingUtilities.getDeepestComponentAt(p, e.getX(), e.getY());
@@ -115,72 +115,53 @@ class LabelTransferHandler extends TransferHandler {
   private final JWindow window = new JWindow();
 
   protected LabelTransferHandler() {
-    super("Text");
-    // System.out.println("LabelTransferHandler");
-    // flavor = new ActivationDataFlavor(
-    //     DragPanel.class, DataFlavor.javaJVMLocalObjectMimeType, "JLabel");
+    super();
     window.add(label);
     // AccessControlException: access denied ("java.awt.AWTPermission" "setWindowAlwaysOnTop")
     // window.setAlwaysOnTop(true);
-    // AWTUtilities.setWindowOpaque(window, false); // JDK 1.6.0
     GraphicsConfiguration gc = window.getGraphicsConfiguration();
     if (gc != null && gc.isTranslucencyCapable()) {
-      window.setBackground(new Color(0x0, true)); // Java 1.7.0
+      window.setBackground(new Color(0x0, true));
     }
+    // MouseMotionListener receives no events during a drag started by a TransferHandler,
+    // so track the cursor with a DragSourceMotionListener instead.
     DragSource.getDefaultDragSource().addDragSourceMotionListener(e -> {
-      Point pt = e.getLocation();
+      Point pt = e.getLocation(); // in screen coordinates
       // pt.translate(5, 5); // offset
       window.setLocation(pt);
     });
   }
 
   @Override protected Transferable createTransferable(JComponent c) {
-    // System.out.println("createTransferable" + localObjectFlavor.getMimeType());
-    DragPanel p = (DragPanel) c;
-    return new LabelTransferable(localObjectFlavor, p);
-    //  DataHandler dh = new DataHandler(c, localObjectFlavor.getMimeType());
-    //  return Optional.ofNullable(l.getText())
-    //    // .map(text -> (Transferable) new LabelTransferable(dh, localObjectFlavor, text))
-    //    .<Transferable>map(text -> new LabelTransferable(dh, localObjectFlavor, text));
-    //    .orElse(dh);
-    //  // String text = l.getText();
-    //  // if (Objects.nonNull(text)) {
-    //  //   return new LabelTransferable(dh, localObjectFlavor, text);
-    //  // } else {
-    //  //   return dh;
-    //  // }
+    return new LabelTransferable(localObjectFlavor, (DragPanel) c);
   }
 
   @Override public boolean canImport(TransferSupport support) {
     return support.isDrop() && support.isDataFlavorSupported(localObjectFlavor);
   }
 
+  // Called once by exportAsDrag(...) when a drag starts, so the drag window is shown here
   @Override public int getSourceActions(JComponent c) {
-    // System.out.println("getSourceActions");
-    if (c instanceof DragPanel) {
-      DragPanel p = (DragPanel) c;
-      JLabel l = p.getDraggingLabel();
+    JLabel l = c instanceof DragPanel ? ((DragPanel) c).getDraggingLabel() : null;
+    int actions = NONE;
+    if (l != null) {
       label.setIcon(l.getIcon());
       label.setText(l.getText());
       window.pack();
-      Point pt = l.getLocation();
-      SwingUtilities.convertPointToScreen(pt, p);
-      window.setLocation(pt);
+      window.setLocation(l.getLocationOnScreen());
       window.setVisible(true);
+      actions = MOVE;
     }
-    return MOVE;
+    return actions;
   }
 
   @Override public boolean importData(TransferSupport support) {
-    // System.out.println("importData");
-    return getTransferableData(support.getTransferable())
-        .filter(DragPanel.class::isInstance)
-        .map(DragPanel.class::cast)
-        .map(o -> copyDragPanel(o, support.getComponent()))
+    return getDragSourcePanel(support.getTransferable())
+        .map(src -> copyDraggingLabel(src, support.getComponent()))
         .orElse(false);
   }
 
-  private static boolean copyDragPanel(DragPanel src, Component tgt) {
+  private static boolean copyDraggingLabel(DragPanel src, Component tgt) {
     boolean b = tgt instanceof DragPanel;
     if (b) {
       JLabel l = new JLabel();
@@ -193,10 +174,10 @@ class LabelTransferHandler extends TransferHandler {
     return b;
   }
 
-  private Optional<Object> getTransferableData(Transferable transferable) {
-    Optional<Object> src;
+  private Optional<DragPanel> getDragSourcePanel(Transferable transferable) {
+    Optional<DragPanel> src;
     try {
-      src = Optional.of(transferable.getTransferData(localObjectFlavor));
+      src = Optional.of((DragPanel) transferable.getTransferData(localObjectFlavor));
     } catch (UnsupportedFlavorException | IOException ex) {
       src = Optional.empty();
     }
@@ -204,7 +185,6 @@ class LabelTransferHandler extends TransferHandler {
   }
 
   @Override protected void exportDone(JComponent c, Transferable data, int action) {
-    // System.out.println("exportDone");
     DragPanel src = (DragPanel) c;
     if (action == MOVE) {
       src.remove(src.getDraggingLabel());
@@ -217,47 +197,35 @@ class LabelTransferHandler extends TransferHandler {
 }
 
 class LabelTransferable implements Transferable {
-  // private final DataHandler dh;
   private final DataFlavor localObjectFlavor;
-  private final StringSelection ss;
+  private final StringSelection selection; // null if the label has no text
   private final DragPanel panel;
 
   protected LabelTransferable(DataFlavor localObjectFlavor, DragPanel panel) {
-    // this.dh = dh;
     this.localObjectFlavor = localObjectFlavor;
     this.panel = panel;
-    String txt = panel.getDraggingLabel().getText();
-    // this.ss = Objects.nonNull(txt) ? new StringSelection(txt + "\n") : null;
-    this.ss = Optional.ofNullable(txt)
+    this.selection = Optional.ofNullable(panel.getDraggingLabel().getText())
         .map(s -> new StringSelection(s + "\n"))
         .orElse(null);
   }
 
   @Override public DataFlavor[] getTransferDataFlavors() {
     List<DataFlavor> list = new ArrayList<>();
-    if (Objects.nonNull(ss)) {
-      Collections.addAll(list, ss.getTransferDataFlavors());
+    if (Objects.nonNull(selection)) {
+      Collections.addAll(list, selection.getTransferDataFlavors());
     }
     list.add(localObjectFlavor);
-    // return list.toArray(dh.getTransferDataFlavors());
     return list.toArray(new DataFlavor[0]);
   }
 
   @Override public boolean isDataFlavorSupported(DataFlavor flavor) {
-    // return Stream.of(getTransferDataFlavors()).anyMatch(f -> f.equals(flavor));
     return Arrays.asList(getTransferDataFlavors()).contains(flavor);
   }
 
   @Override public Object getTransferData(DataFlavor flavor) throws UnsupportedFlavorException, IOException {
-    return Objects.equals(flavor, localObjectFlavor) ? panel : ss.getTransferData(flavor);
-    // if (flavor.equals(DataFlavor.stringFlavor)) {
-    //   return ss.getTransferData(flavor);
-    // } else if (flavor.equals(DataFlavor.plainTextFlavor)) {
-    //   return ss.getTransferData(flavor);
-    // } else if (flavor.equals(localObjectFlavor)) {
-    //   return dh.getTransferData(flavor);
-    // } else {
-    //   throw new UnsupportedFlavorException(flavor);
-    // }
+    if (!isDataFlavorSupported(flavor)) {
+      throw new UnsupportedFlavorException(flavor);
+    }
+    return localObjectFlavor.equals(flavor) ? panel : selection.getTransferData(flavor);
   }
 }
