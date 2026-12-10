@@ -29,7 +29,7 @@ public final class MainPanel extends JPanel {
 
     JTextField field5 = new JTextField("TransferHandler#canImport(...): false");
     field5.setTransferHandler(new TransferHandler() {
-      @Override public boolean canImport(TransferSupport info) {
+      @Override public boolean canImport(TransferSupport support) {
         return false;
       }
     });
@@ -53,13 +53,16 @@ public final class MainPanel extends JPanel {
     setPreferredSize(new Dimension(320, 240));
   }
 
+  // Dummy handler to show that a drop on a child component reaches the JFrame
   private static final class FrameTransferHandler extends TransferHandler {
-    @Override public boolean canImport(TransferSupport info) {
+    @Override public boolean canImport(TransferSupport support) {
       return true;
     }
 
     @Override public boolean importData(TransferSupport support) {
-      return true;
+      // Nothing is imported, so report a failure. If true were returned,
+      // a MOVE drop would remove the dragged text from its source component.
+      return false;
     }
   }
 
