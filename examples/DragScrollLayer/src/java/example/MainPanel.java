@@ -15,20 +15,20 @@ import javax.swing.plaf.LayerUI;
 public final class MainPanel extends JPanel {
   private MainPanel() {
     super(new GridLayout(1, 2, 5, 5));
-    Box box1 = makeTestBox();
+    Box box1 = createTestBox();
     box1.setBorder(BorderFactory.createTitledBorder("DragScrollListener"));
     MouseInputListener l = new DragScrollListener();
     box1.addMouseListener(l);
     box1.addMouseMotionListener(l);
     add(new JScrollPane(box1));
 
-    Box box2 = makeTestBox();
+    Box box2 = createTestBox();
     box2.setBorder(BorderFactory.createTitledBorder("DragScrollLayerUI"));
     add(new JLayer<>(new JScrollPane(box2), new DragScrollLayerUI()));
     setPreferredSize(new Dimension(320, 240));
   }
 
-  private static Box makeTestBox() {
+  private static Box createTestBox() {
     JTabbedPane tab1 = new JTabbedPane();
     tab1.addTab("aaa", new JLabel("11111111111"));
     tab1.addTab("bbb", new JCheckBox("2222222222"));
@@ -81,9 +81,9 @@ public final class MainPanel extends JPanel {
 }
 
 class DragScrollListener extends MouseInputAdapter {
-  private final Cursor defCursor = Cursor.getDefaultCursor();
-  private final Cursor hndCursor = Cursor.getPredefinedCursor(Cursor.HAND_CURSOR);
-  private final Point pp = new Point();
+  private final Cursor defaultCursor = Cursor.getDefaultCursor();
+  private final Cursor handCursor = Cursor.getPredefinedCursor(Cursor.HAND_CURSOR);
+  private final Point prevPt = new Point();
 
   @Override public void mouseDragged(MouseEvent e) {
     Component c = e.getComponent();
@@ -92,30 +92,30 @@ class DragScrollListener extends MouseInputAdapter {
       JViewport viewport = (JViewport) p;
       Point cp = SwingUtilities.convertPoint(c, e.getPoint(), viewport);
       Rectangle rect = viewport.getViewRect();
-      rect.translate(pp.x - cp.x, pp.y - cp.y);
+      rect.translate(prevPt.x - cp.x, prevPt.y - cp.y);
       ((JComponent) c).scrollRectToVisible(rect);
-      pp.setLocation(cp);
+      prevPt.setLocation(cp);
     }
   }
 
   @Override public void mousePressed(MouseEvent e) {
     Component c = e.getComponent();
-    c.setCursor(hndCursor);
+    c.setCursor(handCursor);
     Container p = SwingUtilities.getUnwrappedParent(c);
     if (p instanceof JViewport) {
       JViewport viewport = (JViewport) p;
       Point cp = SwingUtilities.convertPoint(c, e.getPoint(), viewport);
-      pp.setLocation(cp);
+      prevPt.setLocation(cp);
     }
   }
 
   @Override public void mouseReleased(MouseEvent e) {
-    e.getComponent().setCursor(defCursor);
+    e.getComponent().setCursor(defaultCursor);
   }
 }
 
 class DragScrollLayerUI extends LayerUI<JScrollPane> {
-  private final Point startPt = new Point();
+  private final Point prevPt = new Point();
 
   @Override public void installUI(JComponent c) {
     super.installUI(c);
@@ -146,25 +146,29 @@ class DragScrollLayerUI extends LayerUI<JScrollPane> {
 
   private void mousePressed(MouseEvent e, JLayer<? extends JScrollPane> l) {
     Component c = e.getComponent();
-    boolean b = c instanceof JScrollBar || c instanceof JSlider;
-    if (!b) {
+    if (!isKnobDraggable(c)) {
       JViewport viewport = l.getView().getViewport();
-      // Point cp = SwingUtilities.convertPoint(c, e.getPoint(), viewport);
-      startPt.setLocation(viewport.getViewPosition());
+      prevPt.setLocation(SwingUtilities.convertPoint(c, e.getPoint(), viewport));
     }
   }
 
   private void mouseDragged(MouseEvent e, JLayer<? extends JScrollPane> l) {
     Component c = e.getComponent();
-    boolean b = c instanceof JScrollBar || c instanceof JSlider;
-    if (!b) {
+    if (!isKnobDraggable(c)) {
       JViewport viewport = l.getView().getViewport();
-      JComponent cmp = (JComponent) viewport.getView();
+      JComponent view = (JComponent) viewport.getView();
+      // Use viewport coordinates because the view itself moves while dragging
       Point cp = SwingUtilities.convertPoint(c, e.getPoint(), viewport);
       Rectangle rect = viewport.getViewRect();
-      rect.translate(startPt.x - cp.x, startPt.y - cp.y);
-      cmp.scrollRectToVisible(rect);
-      startPt.setLocation(cp);
+      rect.translate(prevPt.x - cp.x, prevPt.y - cp.y);
+      view.scrollRectToVisible(rect);
+      prevPt.setLocation(cp);
     }
+  }
+
+  private static boolean isKnobDraggable(Component c) {
+    // The arrow buttons are children of the JScrollBar, so check the ancestors too
+    return c instanceof JSlider || c instanceof JScrollBar
+        || SwingUtilities.getAncestorOfClass(JScrollBar.class, c) != null;
   }
 }
