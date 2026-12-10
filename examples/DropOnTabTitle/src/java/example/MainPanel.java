@@ -12,35 +12,32 @@ import java.awt.dnd.DnDConstants;
 import java.awt.dnd.DragGestureEvent;
 import java.awt.dnd.DragGestureListener;
 import java.awt.dnd.DragSource;
+import java.awt.dnd.DragSourceAdapter;
 import java.awt.dnd.DragSourceDragEvent;
-import java.awt.dnd.DragSourceDropEvent;
 import java.awt.dnd.DragSourceEvent;
-import java.awt.dnd.DragSourceListener;
 import java.awt.dnd.DropTarget;
+import java.awt.dnd.DropTargetAdapter;
 import java.awt.dnd.DropTargetContext;
 import java.awt.dnd.DropTargetDragEvent;
 import java.awt.dnd.DropTargetDropEvent;
-import java.awt.dnd.DropTargetEvent;
-import java.awt.dnd.DropTargetListener;
 import java.awt.dnd.InvalidDnDOperationException;
 import java.io.IOException;
 import java.util.logging.Logger;
-import java.util.stream.IntStream;
 import javax.swing.*;
 
 public final class MainPanel extends JPanel {
   private MainPanel() {
     super(new BorderLayout());
     JTabbedPane tabs = new JTabbedPane();
-    tabs.addTab("Tab:000", new JScrollPane(makeList(0)));
-    tabs.addTab("Tab:001", new JScrollPane(makeList(1)));
-    tabs.addTab("Tab:002", new JScrollPane(makeList(2)));
+    tabs.addTab("Tab:000", new JScrollPane(createList(0)));
+    tabs.addTab("Tab:001", new JScrollPane(createList(1)));
+    tabs.addTab("Tab:002", new JScrollPane(createList(2)));
     add(tabs);
     new DropTarget(tabs, DnDConstants.ACTION_MOVE, new TabTitleDropTargetListener(), true);
     setPreferredSize(new Dimension(320, 240));
   }
 
-  private static JList<String> makeList(int index) {
+  private static JList<String> createList(int index) {
     DefaultListModel<String> model = new DefaultListModel<>();
     model.addElement(index + " - 1111");
     model.addElement(index + " - 22222222");
@@ -74,11 +71,8 @@ public final class MainPanel extends JPanel {
 }
 
 class DnDList<E> extends JList<E> implements DragGestureListener, Transferable {
-  private static final String NAME = "test";
-
-  // protected DnDList() {
-  //   this(null);
-  // }
+  public static final DataFlavor FLAVOR = new DataFlavor(
+      DataFlavor.javaJVMLocalObjectMimeType, "DnDList");
 
   protected DnDList(ListModel<E> model) {
     super(model);
@@ -92,6 +86,9 @@ class DnDList<E> extends JList<E> implements DragGestureListener, Transferable {
 
   // Interface: DragGestureListener
   @Override public void dragGestureRecognized(DragGestureEvent e) {
+    if (isSelectionEmpty()) {
+      return; // there is nothing to move
+    }
     try {
       e.startDrag(DragSource.DefaultMoveDrop, this, new ListDragSourceListener());
     } catch (InvalidDnDOperationException ex) {
@@ -100,112 +97,83 @@ class DnDList<E> extends JList<E> implements DragGestureListener, Transferable {
   }
 
   // Interface: Transferable
-  // DataFlavor FLAVOR = new DataFlavor(DataFlavor.javaJVMLocalObjectMimeType, NAME);
-  // DataFlavor FLAVOR = new DataFlavor(Object.class, DataFlavor.javaJVMLocalObjectMimeType);
-  @Override public Object getTransferData(DataFlavor flavor) {
+  @Override public Object getTransferData(DataFlavor flavor) throws UnsupportedFlavorException {
+    if (!isDataFlavorSupported(flavor)) {
+      throw new UnsupportedFlavorException(flavor);
+    }
     return this;
   }
 
   @Override public DataFlavor[] getTransferDataFlavors() {
-    return new DataFlavor[] {new DataFlavor(DataFlavor.javaJVMLocalObjectMimeType, NAME)};
+    return new DataFlavor[] {FLAVOR};
   }
 
   @Override public boolean isDataFlavorSupported(DataFlavor flavor) {
-    return NAME.equals(flavor.getHumanPresentableName());
+    return FLAVOR.equals(flavor);
   }
 }
 
-class TabTitleDropTargetListener implements DropTargetListener {
-  private int targetTabIndex = -1;
-
-  @Override public void dropActionChanged(DropTargetDragEvent e) {
-    /* not needed */
-  }
-
-  @Override public void dragExit(DropTargetEvent e) {
-    /* not needed */
-  }
-
-  @Override public void dragEnter(DropTargetDragEvent e) {
-    /* not needed */
-  }
-
+class TabTitleDropTargetListener extends DropTargetAdapter {
   @Override public void dragOver(DropTargetDragEvent e) {
-    targetTabIndex = -1;
-    Transferable t = e.getTransferable();
-    boolean supported = t.isDataFlavorSupported(t.getTransferDataFlavors()[0]);
-    if (supported && notOwnTab(e)) {
+    // Reject data dragged from outside, such as files or text from other applications
+    boolean supported = e.isDataFlavorSupported(DnDList.FLAVOR);
+    if (supported && getDropTabIndex(e.getDropTargetContext(), e.getLocation()) >= 0) {
       e.acceptDrag(e.getDropAction());
     } else {
       e.rejectDrag();
     }
-    e.getDropTargetContext().getComponent().repaint();
   }
 
-  @SuppressWarnings("unchecked")
   @Override public void drop(DropTargetDropEvent e) {
-    try {
-      DropTargetContext c = e.getDropTargetContext();
-      Component o = c.getComponent();
-      Transferable t = e.getTransferable();
-      DataFlavor[] f = t.getTransferDataFlavors();
-
-      if (o instanceof JTabbedPane) {
-        JTabbedPane tabbedPane = (JTabbedPane) o;
-        JScrollPane sp = (JScrollPane) tabbedPane.getComponentAt(targetTabIndex);
-        JViewport vp = sp.getViewport();
-        JList<String> targetList = (JList<String>) SwingUtilities.getUnwrappedView(vp);
-        JList<String> sourceList = (JList<String>) t.getTransferData(f[0]);
-
-        DefaultListModel<String> tm = (DefaultListModel<String>) targetList.getModel();
-        DefaultListModel<String> sm = (DefaultListModel<String>) sourceList.getModel();
-
-        int[] indices = sourceList.getSelectedIndices();
-        for (int j = indices.length - 1; j >= 0; j--) {
-          tm.addElement(sm.remove(indices[j]));
-        }
-        e.dropComplete(true);
-      } else {
-        e.dropComplete(false);
-      }
-    } catch (UnsupportedFlavorException | IOException ex) {
-      e.dropComplete(false);
+    DropTargetContext context = e.getDropTargetContext();
+    int index = getDropTabIndex(context, e.getLocation());
+    if (index >= 0 && e.isDataFlavorSupported(DnDList.FLAVOR)) {
+      e.acceptDrop(e.getDropAction());
+      JTabbedPane tabbedPane = (JTabbedPane) context.getComponent();
+      e.dropComplete(moveSelectedItems(e.getTransferable(), tabbedPane.getComponentAt(index)));
+    } else {
+      e.rejectDrop();
     }
   }
 
-  private boolean notOwnTab(DropTargetDragEvent e) {
-    Point pt = e.getLocation();
-    Component c = e.getDropTargetContext().getComponent();
-    return c instanceof JTabbedPane && notOwnTab((JTabbedPane) c, pt);
+  @SuppressWarnings("unchecked")
+  private static boolean moveSelectedItems(Transferable transferable, Component tabComponent) {
+    boolean moved;
+    try {
+      JList<String> sourceList = (JList<String>) transferable.getTransferData(DnDList.FLAVOR);
+      JViewport viewport = ((JScrollPane) tabComponent).getViewport();
+      JList<String> targetList = (JList<String>) SwingUtilities.getUnwrappedView(viewport);
+      DefaultListModel<String> sourceModel = (DefaultListModel<String>) sourceList.getModel();
+      DefaultListModel<String> targetModel = (DefaultListModel<String>) targetList.getModel();
+
+      // Remove from the end so that the remaining indices stay valid, and always
+      // insert at the same position so that the original order is preserved
+      int insertIndex = targetModel.getSize();
+      int[] indices = sourceList.getSelectedIndices();
+      for (int i = indices.length - 1; i >= 0; i--) {
+        targetModel.add(insertIndex, sourceModel.remove(indices[i]));
+      }
+      moved = true;
+    } catch (UnsupportedFlavorException | IOException ex) {
+      moved = false;
+    }
+    return moved;
   }
 
-  private boolean notOwnTab(JTabbedPane tabbedPane, Point pt) {
-    targetTabIndex = IntStream.range(0, tabbedPane.getTabCount())
-        .filter(i -> tabbedPane.getBoundsAt(i).contains(pt))
-        .findFirst()
-        .orElse(-1);
-    return targetTabIndex >= 0 && targetTabIndex != tabbedPane.getSelectedIndex();
+  // Returns the index of the tab at the point, or -1 if there is no tab or it is the selected tab
+  private static int getDropTabIndex(DropTargetContext context, Point pt) {
+    JTabbedPane tabbedPane = (JTabbedPane) context.getComponent();
+    int index = tabbedPane.indexAtLocation(pt.x, pt.y);
+    return index == tabbedPane.getSelectedIndex() ? -1 : index;
   }
 }
 
-class ListDragSourceListener implements DragSourceListener {
+class ListDragSourceListener extends DragSourceAdapter {
   @Override public void dragEnter(DragSourceDragEvent e) {
     e.getDragSourceContext().setCursor(DragSource.DefaultMoveDrop);
   }
 
   @Override public void dragExit(DragSourceEvent e) {
     e.getDragSourceContext().setCursor(DragSource.DefaultMoveNoDrop);
-  }
-
-  @Override public void dragOver(DragSourceDragEvent e) {
-    /* not needed */
-  }
-
-  @Override public void dropActionChanged(DragSourceDragEvent e) {
-    /* not needed */
-  }
-
-  @Override public void dragDropEnd(DragSourceDropEvent e) {
-    /* not needed */
   }
 }
