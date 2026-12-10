@@ -9,7 +9,6 @@ import java.awt.datatransfer.DataFlavor;
 import java.awt.datatransfer.Transferable;
 import java.awt.datatransfer.UnsupportedFlavorException;
 import java.io.IOException;
-import java.util.Objects;
 import java.util.logging.Logger;
 import javax.swing.*;
 import javax.swing.table.DefaultTableModel;
@@ -21,11 +20,12 @@ public final class MainPanel extends JPanel {
   //     JTable.class, DataFlavor.javaJVMLocalObjectMimeType, "JTable");
   private MainPanel() {
     super(new BorderLayout());
-    JTable table = new JTable(makeModel());
+    JTable table = new JTable(createModel());
     CellIconTransferHandler handler = new CellIconTransferHandler();
     table.setTransferHandler(handler);
     table.setCellSelectionEnabled(true);
-    table.getSelectionModel().setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+    // Restrict both the row and column selection so that only one cell can be dragged
+    table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
     table.setDragEnabled(true);
     table.setFillsViewportHeight(true);
     TableRowSorter<TableModel> sorter = new TableRowSorter<>(table.getModel());
@@ -85,7 +85,7 @@ public final class MainPanel extends JPanel {
     setPreferredSize(new Dimension(320, 240));
   }
 
-  private static DefaultTableModel makeModel() {
+  private static DefaultTableModel createModel() {
     String[] columnNames = {"String", "Icon", "Boolean"};
     Object[][] data = {
         {"aaa", new ColorIcon(Color.RED), true},
@@ -112,7 +112,7 @@ public final class MainPanel extends JPanel {
     };
     // Java 12
     // return new DefaultTableModel(data, columnNames) {
-    //   @Override public Class<?> getColumnClass1(int column) {
+    //   @Override public Class<?> getColumnClass(int column) {
     //     return switch (column) {
     //       case 0 -> String.class;
     //       case 1 -> Icon.class;
@@ -164,33 +164,16 @@ class CellIconTransferHandler extends TransferHandler {
   public static final DataFlavor ICON_FLAVOR = new DataFlavor(Icon.class, "Icon");
 
   @Override protected Transferable createTransferable(JComponent c) {
-    Object o = null;
-    if (c instanceof JTable) {
-      JTable table = (JTable) c;
-      int row = table.getSelectedRow();
-      int col = table.getSelectedColumn();
-      if (Icon.class.isAssignableFrom(table.getColumnClass(col))) {
-        o = table.getValueAt(row, col);
-      }
-    }
-    Object transferData = o;
-    return new Transferable() {
-      @Override public DataFlavor[] getTransferDataFlavors() {
-        return new DataFlavor[] {ICON_FLAVOR};
-      }
+    Object o = c instanceof JTable ? getSelectedValue((JTable) c) : null;
+    // Returning null prevents a drag or copy from starting on a non-icon cell
+    return o instanceof Icon ? new IconTransferable((Icon) o) : null;
+  }
 
-      @Override public boolean isDataFlavorSupported(DataFlavor flavor) {
-        return Objects.equals(ICON_FLAVOR, flavor);
-      }
-
-      @Override public Object getTransferData(DataFlavor flavor) throws UnsupportedFlavorException {
-        if (isDataFlavorSupported(flavor) && transferData != null) {
-          return transferData;
-        } else {
-          throw new UnsupportedFlavorException(flavor);
-        }
-      }
-    };
+  private static Object getSelectedValue(JTable table) {
+    int row = table.getSelectedRow();
+    int col = table.getSelectedColumn();
+    // The row can be -1 while a column is still selected, e.g. after filtering
+    return row >= 0 && col >= 0 ? table.getValueAt(row, col) : null;
   }
 
   @Override public boolean canImport(TransferSupport info) {
@@ -204,18 +187,42 @@ class CellIconTransferHandler extends TransferHandler {
 
   @SuppressWarnings("unchecked")
   @Override public boolean importData(TransferSupport info) {
-    boolean inserted;
-    Component c = info.getComponent();
-    try {
-      Object o = info.getTransferable().getTransferData(ICON_FLAVOR);
-      if (c instanceof JList && o instanceof Icon) {
-        ((DefaultListModel<Object>) ((JList<?>) c).getModel()).addElement(o);
+    boolean inserted = false;
+    // The paste action calls importData directly without calling canImport
+    if (canImport(info)) {
+      JList<Icon> list = (JList<Icon>) info.getComponent();
+      try {
+        Object o = info.getTransferable().getTransferData(ICON_FLAVOR);
+        ((DefaultListModel<Icon>) list.getModel()).addElement((Icon) o);
+        inserted = true;
+      } catch (UnsupportedFlavorException | IOException ex) {
+        inserted = false;
       }
-      inserted = true;
-    } catch (UnsupportedFlavorException | IOException ex) {
-      inserted = false;
     }
     return inserted;
+  }
+}
+
+class IconTransferable implements Transferable {
+  private final Icon icon;
+
+  protected IconTransferable(Icon icon) {
+    this.icon = icon;
+  }
+
+  @Override public DataFlavor[] getTransferDataFlavors() {
+    return new DataFlavor[] {CellIconTransferHandler.ICON_FLAVOR};
+  }
+
+  @Override public boolean isDataFlavorSupported(DataFlavor flavor) {
+    return CellIconTransferHandler.ICON_FLAVOR.equals(flavor);
+  }
+
+  @Override public Object getTransferData(DataFlavor flavor) throws UnsupportedFlavorException {
+    if (!isDataFlavorSupported(flavor)) {
+      throw new UnsupportedFlavorException(flavor);
+    }
+    return icon;
   }
 }
 
