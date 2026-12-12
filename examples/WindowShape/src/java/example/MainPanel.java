@@ -5,48 +5,52 @@
 package example;
 
 import java.awt.*;
+import java.awt.event.ComponentAdapter;
+import java.awt.event.ComponentEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.awt.font.FontRenderContext;
 import java.awt.font.TextLayout;
 import java.awt.geom.AffineTransform;
 import java.awt.geom.Rectangle2D;
-import java.util.Objects;
 import java.util.logging.Logger;
 import javax.swing.*;
 
 public final class MainPanel extends JPanel {
   private static final FontRenderContext FRC = new FontRenderContext(null, true, true);
   private static final Font FONT = new Font(Font.SERIF, Font.PLAIN, 300);
-  private transient JFrame frame;
 
   private MainPanel() {
     super();
     JTextField textField = new JTextField("★", 20);
     JLabel label = new JLabel("", SwingConstants.CENTER);
-    EventQueue.invokeLater(() -> {
-      if (Objects.isNull(frame)) {
-        frame = makeFrame(label);
-      }
-    });
-    JToggleButton button = new JToggleButton("show");
-    button.addActionListener(e -> {
-      boolean b = ((AbstractButton) e.getSource()).isSelected();
-      if (b) {
-        setFrameShape(frame, createTextShape(textField.getText().trim()));
-        frame.setLocationRelativeTo(textField.getRootPane());
-      }
-      frame.setVisible(b);
-    });
-    add(textField);
-    add(button);
     DragWindowListener dwl = new DragWindowListener();
     label.addMouseListener(dwl);
     label.addMouseMotionListener(dwl);
+    JFrame frame = createFrame(label);
+    JToggleButton button = new JToggleButton("show");
+    button.addActionListener(e -> {
+      String str = textField.getText().trim();
+      boolean visible = button.isSelected() && !isBlank(str);
+      if (visible) {
+        setFrameShape(frame, createTextShape(str));
+        frame.setLocationRelativeTo(textField.getRootPane());
+      }
+      button.setSelected(visible);
+      frame.setVisible(visible);
+    });
+    // Keep the button in sync when the frame is closed with Alt+F4, etc.
+    frame.addComponentListener(new ComponentAdapter() {
+      @Override public void componentHidden(ComponentEvent e) {
+        button.setSelected(false);
+      }
+    });
+    add(textField);
+    add(button);
     setPreferredSize(new Dimension(320, 240));
   }
 
-  private static JFrame makeFrame(Container c) {
+  private static JFrame createFrame(Container c) {
     JFrame frame = new JFrame();
     frame.setUndecorated(true);
     frame.setAlwaysOnTop(true);
@@ -58,28 +62,21 @@ public final class MainPanel extends JPanel {
   }
 
   private static void setFrameShape(JFrame frame, Shape shape) {
-    frame.setBounds(shape.getBounds());
-    // AWTUtilities.setWindowShape(frame, shape); // JDK 1.6.0
-    frame.setShape(shape); // JDK 1.7.0
+    frame.setSize(shape.getBounds().getSize());
+    frame.setShape(shape);
+  }
+
+  // TextLayout throws an IllegalArgumentException for an empty string, and
+  // full-width spaces, which String#trim() does not remove, have no outline
+  private static boolean isBlank(String str) {
+    return str.chars().allMatch(Character::isWhitespace);
   }
 
   private static Shape createTextShape(String str) {
-    // label.setText(str);
     TextLayout tl = new TextLayout(str, FONT, FRC);
     Rectangle2D b = tl.getBounds();
+    // Move the top-left corner of the glyph outline to the origin of the window
     return tl.getOutline(AffineTransform.getTranslateInstance(-b.getX(), -b.getY()));
-    // int w = 300;
-    // int h = 300;
-    // GeneralPath p = new GeneralPath();
-    // p.moveTo(-w / 4f, -h / 12f);
-    // p.lineTo(+w / 4f, -h / 12f);
-    // p.lineTo(-w / 6f, +h /  4f);
-    // p.lineTo(   0f, -h /  4f);
-    // p.lineTo(+w / 6f, +h /  4f);
-    // p.closePath();
-    // AffineTransform at = AffineTransform.getTranslateInstance(w / 4, h / 4);
-    // shape = at.createTransformedShape(p);
-    // return shape;
   }
 
   public static void main(String[] args) {
