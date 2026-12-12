@@ -10,25 +10,25 @@ import java.util.HashSet;
 import java.util.Set;
 import java.util.logging.Logger;
 import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import javax.swing.*;
 
 public final class MainPanel extends JPanel {
-  private final Set<Integer> disableIndexSet = new HashSet<>();
+  private final Set<Integer> disabledIndexSet = new HashSet<>();
   private final JTextField field = new JTextField("1, 2, 5");
 
   private MainPanel() {
     super(new BorderLayout(5, 5));
-    JList<String> list = makeList(disableIndexSet);
-
-    initDisableIndex(disableIndexSet);
+    updateDisabledIndexSet();
+    JList<String> list = createList(disabledIndexSet);
     ActionMap am = list.getActionMap();
     am.put("selectNextRow", new AbstractAction() {
       @Override public void actionPerformed(ActionEvent e) {
-        int index = list.getSelectedIndex();
-        for (int i = index + 1; i < list.getModel().getSize(); i++) {
-          if (!disableIndexSet.contains(i)) {
-            list.setSelectedIndex(i);
+        // Start from the lead index because it is kept even if a disabled item is clicked
+        for (int i = list.getLeadSelectionIndex() + 1; i < list.getModel().getSize(); i++) {
+          if (!disabledIndexSet.contains(i)) {
+            selectAndScroll(list, i);
             break;
           }
         }
@@ -36,10 +36,9 @@ public final class MainPanel extends JPanel {
     });
     am.put("selectPreviousRow", new AbstractAction() {
       @Override public void actionPerformed(ActionEvent e) {
-        int index = list.getSelectedIndex();
-        for (int i = index - 1; i >= 0; i--) {
-          if (!disableIndexSet.contains(i)) {
-            list.setSelectedIndex(i);
+        for (int i = list.getLeadSelectionIndex() - 1; i >= 0; i--) {
+          if (!disabledIndexSet.contains(i)) {
+            selectAndScroll(list, i);
             break;
           }
         }
@@ -48,7 +47,7 @@ public final class MainPanel extends JPanel {
 
     JButton button = new JButton("init");
     button.addActionListener(e -> {
-      initDisableIndex(disableIndexSet);
+      updateDisabledIndexSet();
       list.repaint();
     });
 
@@ -64,7 +63,7 @@ public final class MainPanel extends JPanel {
     setPreferredSize(new Dimension(320, 240));
   }
 
-  private static JList<String> makeList(Set<Integer> disableIndexSet) {
+  private static JList<String> createList(Set<Integer> disabledIndexSet) {
     DefaultListModel<String> model = new DefaultListModel<>();
     model.addElement("11111111111");
     model.addElement("222222222222222222");
@@ -74,39 +73,42 @@ public final class MainPanel extends JPanel {
     model.addElement("6666666666666");
     model.addElement("777777");
 
-    return new JList<String>(model) {
+    JList<String> list = new JList<String>(model) {
       @Override public void updateUI() {
         setCellRenderer(null);
         super.updateUI();
         ListCellRenderer<? super String> r = getCellRenderer();
-        setCellRenderer((list, value, index, isSelected, cellHasFocus) -> {
+        setCellRenderer((l, value, index, isSelected, cellHasFocus) -> {
           Component c;
-          if (disableIndexSet.contains(index)) {
-            c = r.getListCellRendererComponent(list, value, index, false, false);
+          if (disabledIndexSet.contains(index)) {
+            c = r.getListCellRendererComponent(l, value, index, false, false);
             c.setEnabled(false);
           } else {
-            c = r.getListCellRendererComponent(list, value, index, isSelected, cellHasFocus);
+            c = r.getListCellRendererComponent(l, value, index, isSelected, cellHasFocus);
           }
           return c;
         });
       }
     };
-    // list.setSelectionModel(new DefaultListSelectionModel() {
-    //   @Override public boolean isSelectedIndex(int index) {
-    //     return !disableIndexSet.contains(index) && super.isSelectedIndex(index);
-    //   }
-    // });
-    // return list;
+    list.setSelectionModel(new DisabledItemSelectionModel(disabledIndexSet));
+    return list;
   }
 
-  public void initDisableIndex(Set<Integer> set) {
-    set.clear();
+  private static void selectAndScroll(JList<?> list, int index) {
+    list.setSelectedIndex(index);
+    list.ensureIndexIsVisible(index);
+  }
+
+  private void updateDisabledIndexSet() {
     try {
-      set.addAll(Stream.of(field.getText().split(","))
+      // Parse the whole text first so that the current set is kept if it is invalid
+      Set<Integer> set = Stream.of(field.getText().split(","))
           .map(String::trim)
           .filter(s -> !s.isEmpty())
           .map(Integer::valueOf)
-          .collect(Collectors.toSet()));
+          .collect(Collectors.toSet());
+      disabledIndexSet.clear();
+      disabledIndexSet.addAll(set);
     } catch (NumberFormatException ex) {
       UIManager.getLookAndFeel().provideErrorFeedback(field);
       String msg = "invalid value.\n" + ex.getMessage();
@@ -133,5 +135,38 @@ public final class MainPanel extends JPanel {
     frame.pack();
     frame.setLocationRelativeTo(null);
     frame.setVisible(true);
+  }
+}
+
+// Hides disabled items from the selection, no matter how they were selected
+// (mouse click, Shift+Down, Ctrl+A, Home, End, ...)
+class DisabledItemSelectionModel extends DefaultListSelectionModel {
+  private final Set<Integer> disabledIndexSet;
+
+  protected DisabledItemSelectionModel(Set<Integer> disabledIndexSet) {
+    super();
+    this.disabledIndexSet = disabledIndexSet;
+  }
+
+  @Override public boolean isSelectedIndex(int index) {
+    return !disabledIndexSet.contains(index) && super.isSelectedIndex(index);
+  }
+
+  @Override public int getMinSelectionIndex() {
+    return selectedIndices().findFirst().orElse(-1);
+  }
+
+  @Override public int getMaxSelectionIndex() {
+    return selectedIndices().max().orElse(-1);
+  }
+
+  @Override public boolean isSelectionEmpty() {
+    return getMinSelectionIndex() < 0;
+  }
+
+  private IntStream selectedIndices() {
+    // super.getMinSelectionIndex() calls isSelectionEmpty(), so using it here causes recursion
+    return IntStream.rangeClosed(0, super.getMaxSelectionIndex())
+        .filter(this::isSelectedIndex);
   }
 }
