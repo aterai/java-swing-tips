@@ -7,9 +7,9 @@ package example;
 import java.awt.*;
 import java.awt.event.MouseEvent;
 import java.awt.geom.AffineTransform;
-import java.util.ArrayList;
-import java.util.List;
+import java.util.HashSet;
 import java.util.Objects;
+import java.util.Set;
 import java.util.logging.Logger;
 import java.util.stream.IntStream;
 import javax.swing.*;
@@ -23,7 +23,7 @@ import javax.swing.table.TableCellRenderer;
 public final class MainPanel extends JPanel {
   private static final Color THUMB_COLOR = new Color(0x32_00_00_FF, true);
   private static final String PATTERN = "Swing";
-  private final List<Integer> emphasisIndices = new ArrayList<>();
+  private final Set<Integer> highlightedRows = new HashSet<>();
   private final DefaultTableModel model = new DefaultTableModel(0, 2);
   private final JTable table = new JTable(model) {
     @Override public void updateUI() {
@@ -33,7 +33,7 @@ public final class MainPanel extends JPanel {
       setDefaultRenderer(Object.class, (tbl, value, isSelected, hasFocus, row, column) -> {
         Component c = renderer.getTableCellRendererComponent(
             tbl, value, isSelected, hasFocus, row, column);
-        if (emphasisIndices.contains(row)) {
+        if (highlightedRows.contains(row)) {
           c.setBackground(Color.YELLOW);
         } else {
           c.setBackground(isSelected ? tbl.getSelectionBackground() : tbl.getBackground());
@@ -45,7 +45,9 @@ public final class MainPanel extends JPanel {
   };
   private final JScrollPane scroll = new JScrollPane(table);
   private final JLabel label = new JLabel();
-  private final JScrollBar scrollbar = new JScrollBar(Adjustable.VERTICAL);
+  // The default scroll bar of JScrollPane uses the unit increment of the JTable,
+  // whereas a plain JScrollBar would scroll by only one pixel
+  private final JScrollBar scrollbar = scroll.getVerticalScrollBar();
 
   private MainPanel() {
     super(new BorderLayout());
@@ -54,7 +56,6 @@ public final class MainPanel extends JPanel {
         .map(s -> new Object[] {s, ""})
         .forEach(model::addRow);
 
-    scroll.setVerticalScrollBar(scrollbar);
     scrollbar.getModel().addChangeListener(e -> label.repaint());
 
     label.setIcon(new HighlightIcon());
@@ -67,12 +68,11 @@ public final class MainPanel extends JPanel {
 
     JToggleButton button = new JToggleButton("highlight");
     button.addActionListener(e -> {
-      emphasisIndices.clear();
-      Object src = e.getSource();
-      if (src instanceof JToggleButton && ((JToggleButton) src).isSelected()) {
-        updateHighlighter();
+      highlightedRows.clear();
+      if (button.isSelected()) {
+        updateHighlightedRows();
       }
-      label.getRootPane().repaint();
+      repaint();
     });
 
     Box box = Box.createHorizontalBox();
@@ -95,51 +95,52 @@ public final class MainPanel extends JPanel {
 
     private void processHighlightBarMouseEvent(MouseEvent e) {
       BoundedRangeModel m = scrollbar.getModel();
-      int rng = m.getMaximum() - m.getMinimum();
-      float v = e.getPoint().y * rng / (float) e.getComponent().getHeight();
-      m.setValue(Math.round(v - m.getExtent() / 2f));
+      int range = m.getMaximum() - m.getMinimum();
+      // The icon is painted inside the border, so exclude the insets
+      Rectangle r = SwingUtilities.calculateInnerArea(label, null);
+      double v = m.getMinimum() + (e.getY() - r.y) / r.getHeight() * range;
+      // Center the thumb on the mouse pointer
+      m.setValue((int) Math.round(v - m.getExtent() / 2d));
     }
   }
 
-  private void updateHighlighter() {
+  private void updateHighlightedRows() {
     for (int i = 0; i < table.getRowCount(); i++) {
       if (Objects.equals(PATTERN, table.getValueAt(i, 0))) {
-        emphasisIndices.add(i);
+        highlightedRows.add(i);
       }
     }
   }
 
   private final class HighlightIcon implements Icon {
     @Override public void paintIcon(Component c, Graphics g, int x, int y) {
-      // paint Background
-      Rectangle cellRect = SwingUtilities.calculateInnerArea(label, label.getBounds());
+      // Paint the background
+      Rectangle innerRect = SwingUtilities.calculateInnerArea(label, null);
       g.setColor(Color.WHITE);
-      g.fillRect(cellRect.x, cellRect.y, cellRect.width, cellRect.height);
+      g.fillRect(innerRect.x, innerRect.y, innerRect.width, innerRect.height);
 
       JViewport viewport = scroll.getViewport();
-      // viewport = (JViewport) SwingUtilities.getAncestorOfClass(JViewport.class, c);
       Rectangle viewRect = viewport.getBounds();
       Rectangle tableRect = table.getBounds();
 
-      // double sy = (cellRect.height - insets.top - insets.bottom) / tableRect.getHeight();
-      double sy = cellRect.getHeight() / tableRect.getHeight();
+      double sy = innerRect.getHeight() / tableRect.getHeight();
       AffineTransform at = AffineTransform.getScaleInstance(1d, sy);
-      // paint Highlight
+      // Paint the highlighted rows
       g.setColor(Color.YELLOW);
-      emphasisIndices.forEach(viewIndex -> {
+      highlightedRows.forEach(viewIndex -> {
         Rectangle r = table.getCellRect(viewIndex, 0, true);
         Rectangle s = at.createTransformedShape(r).getBounds();
-        g.fillRect(x, cellRect.y + s.y, getIconWidth(), Math.max(2, s.height - 2));
+        g.fillRect(x, innerRect.y + s.y, getIconWidth(), Math.max(2, s.height - 2));
       });
-      // paint Thumb
+      // Paint the thumb
       if (scrollbar.isVisible()) {
         Rectangle thumbRect = new Rectangle(viewRect);
         thumbRect.y = viewport.getViewPosition().y;
         g.setColor(THUMB_COLOR);
         Rectangle r = at.createTransformedShape(thumbRect).getBounds();
-        g.fillRect(x, cellRect.y + r.y, getIconWidth(), r.height);
+        g.fillRect(x, innerRect.y + r.y, getIconWidth(), r.height);
         g.setColor(THUMB_COLOR.darker());
-        g.drawRect(x, cellRect.y + r.y, getIconWidth() - 1, r.height - 1);
+        g.drawRect(x, innerRect.y + r.y, getIconWidth() - 1, r.height - 1);
       }
     }
 
