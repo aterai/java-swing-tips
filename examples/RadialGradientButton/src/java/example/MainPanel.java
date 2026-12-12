@@ -10,7 +10,6 @@ import java.awt.event.MouseEvent;
 import java.awt.geom.Ellipse2D;
 import java.awt.geom.RoundRectangle2D;
 import java.awt.image.BufferedImage;
-import java.util.Optional;
 import java.util.logging.Logger;
 import javax.swing.*;
 
@@ -54,10 +53,11 @@ public final class MainPanel extends JPanel {
   }
 }
 
-// Stunning hover effects with CSS variables ? Prototypr
+// Stunning hover effects with CSS variables - Prototypr
 // https://blog.prototypr.io/stunning-hover-effects-with-css-variables-f855e7b95330
 class RadialGradientButton extends JButton {
   protected static final int DELTA = 10;
+  protected static final int MAX_RADIUS = 200;
   protected static final double ARC = 32d;
   protected static final float[] DIST = {0f, 1f};
   protected static final Color[] COLORS = {
@@ -67,17 +67,11 @@ class RadialGradientButton extends JButton {
   protected static final Color BASE_COLOR = new Color(0xF7_23_59);
   protected static final Color ARMED_COLOR = new Color(0xFF_AA_AA);
   private final Point hoverPoint = new Point();
+  private final Timer animator = new Timer(10, e -> updateRadius());
   private int radius;
-  private final Timer timer1 = new Timer(10, e -> {
-    setRadius(Math.min(200, radius + DELTA));
-    repaint();
-  });
-  private final Timer timer2 = new Timer(10, e -> {
-    setRadius(Math.max(0, radius - DELTA));
-    repaint();
-  });
+  private boolean hovered;
   private transient Shape buttonShape;
-  private transient Rectangle cachedBounds;
+  private transient Dimension cachedSize;
   private transient MouseAdapter listener;
 
   protected RadialGradientButton(String title) {
@@ -88,28 +82,14 @@ class RadialGradientButton extends JButton {
     return buttonShape;
   }
 
-  protected final void setShape(Shape newShape) {
-    buttonShape = newShape;
-  }
-
-  protected final Rectangle getCachedBounds() {
-    return cachedBounds;
-  }
-
-  protected final void setCachedBounds(Rectangle newBounds) {
-    cachedBounds = newBounds;
-  }
-
-  protected final Point getHoverPoint() {
-    return hoverPoint;
-  }
-
-  protected final int getRadius() {
-    return radius;
-  }
-
-  protected final void setRadius(int newRadius) {
-    radius = newRadius;
+  private void updateRadius() {
+    int r = radius + (hovered ? DELTA : -DELTA);
+    radius = Math.max(0, Math.min(MAX_RADIUS, r));
+    // Stop the timer at either end so that it does not keep repainting forever
+    if (radius == 0 || radius == MAX_RADIUS) {
+      animator.stop();
+    }
+    repaint();
   }
 
   @Override public void updateUI() {
@@ -124,12 +104,11 @@ class RadialGradientButton extends JButton {
     listener = new HoverHandler();
     addMouseListener(listener);
     addMouseMotionListener(listener);
-    updateShapeIfBoundsChanged();
   }
 
   @Override public boolean contains(int x, int y) {
-    updateShapeIfBoundsChanged();
-    return Optional.ofNullable(getShape()).map(s -> s.contains(x, y)).orElse(false);
+    updateShapeIfSizeChanged();
+    return getShape().contains(x, y);
   }
 
   // @Override protected void paintBorder(Graphics g) {
@@ -147,56 +126,61 @@ class RadialGradientButton extends JButton {
   // }
 
   @Override protected void paintComponent(Graphics g) {
-    updateShapeIfBoundsChanged();
-
-    Graphics2D g2 = (Graphics2D) g.create();
-    g2.setRenderingHint(
-        RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-    // g2.setComposite(AlphaComposite.Clear);
-    // g2.setPaint(new Color(0x0, true));
-    // g2.fillRect(0, 0, getWidth(), getHeight());
-
-    g2.setComposite(AlphaComposite.Src);
-    g2.setPaint(getModel().isArmed() ? ARMED_COLOR : BASE_COLOR);
-    g2.fill(getShape());
-
-    if (radius > 0) {
-      int diameter = radius + radius;
-      g2.setPaint(new RadialGradientPaint(getHoverPoint(), diameter, DIST, COLORS));
-      g2.setComposite(AlphaComposite.SrcAtop);
-      g2.setClip(getShape());
-      double cx = getHoverPoint().getX() - radius;
-      double cy = getHoverPoint().getY() - radius;
-      g2.fill(new Ellipse2D.Double(cx, cy, diameter, diameter));
-    }
-    g2.dispose();
-
+    updateShapeIfSizeChanged();
+    paintBackground(g);
     super.paintComponent(g);
   }
 
-  protected void updateShapeIfBoundsChanged() {
-    Rectangle bounds = getBounds();
-    if (!bounds.equals(getCachedBounds())) {
-      setCachedBounds(bounds);
-      double w = getWidth() - 1d;
-      double h = getHeight() - 1d;
-      setShape(new RoundRectangle2D.Double(0d, 0d, w, h, ARC, ARC));
+  protected void paintBackground(Graphics g) {
+    Graphics2D g2 = (Graphics2D) g.create();
+    g2.setRenderingHint(
+        RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+    fillButtonShape(g2);
+    // Intersect with the current clip instead of replacing it with setClip(...),
+    // otherwise the gradient could be painted outside the area being repainted
+    g2.clip(getShape());
+    fillHoverCircle(g2);
+    g2.dispose();
+  }
+
+  protected final void fillButtonShape(Graphics2D g2) {
+    g2.setComposite(AlphaComposite.Src);
+    g2.setPaint(getModel().isArmed() ? ARMED_COLOR : BASE_COLOR);
+    g2.fill(getShape());
+  }
+
+  protected final void fillHoverCircle(Graphics2D g2) {
+    if (radius > 0) {
+      int diameter = radius + radius;
+      // The gradient radius is twice the circle radius,
+      // so the edge of the circle remains translucent rather than fading out
+      g2.setPaint(new RadialGradientPaint(hoverPoint, diameter, DIST, COLORS));
+      g2.setComposite(AlphaComposite.SrcAtop);
+      double x = hoverPoint.getX() - radius;
+      double y = hoverPoint.getY() - radius;
+      g2.fill(new Ellipse2D.Double(x, y, diameter, diameter));
+    }
+  }
+
+  private void updateShapeIfSizeChanged() {
+    Dimension size = getSize();
+    if (!size.equals(cachedSize)) {
+      cachedSize = size;
+      double w = size.width - 1d;
+      double h = size.height - 1d;
+      buttonShape = new RoundRectangle2D.Double(0d, 0d, w, h, ARC, ARC);
     }
   }
 
   protected final class HoverHandler extends MouseAdapter {
     @Override public void mouseEntered(MouseEvent e) {
-      timer2.stop();
-      if (!timer1.isRunning()) {
-        timer1.start();
-      }
+      hovered = true;
+      animator.start();
     }
 
     @Override public void mouseExited(MouseEvent e) {
-      timer1.stop();
-      if (!timer2.isRunning()) {
-        timer2.start();
-      }
+      hovered = false;
+      animator.start();
     }
 
     @Override public void mouseMoved(MouseEvent e) {
@@ -221,44 +205,23 @@ class RadialGradientPaintButton extends RadialGradientButton {
     super(title);
   }
 
-  @Override protected void paintComponent(Graphics g) {
-    updateShapeIfBoundsChanged();
+  @Override protected void paintBackground(Graphics g) {
+    int w = getWidth();
+    int h = getHeight();
+    if (buf == null || buf.getWidth() != w || buf.getHeight() != h) {
+      buf = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
+    }
+    Graphics2D g2 = buf.createGraphics();
+    g2.setRenderingHint(
+        RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+    g2.setComposite(AlphaComposite.Clear);
+    g2.fillRect(0, 0, w, h);
+    fillButtonShape(g2);
+    // Soft clipping: SrcAtop blends the gradient only where the button shape
+    // has already been painted, so no clip is required
+    fillHoverCircle(g2);
+    g2.dispose();
     g.drawImage(buf, 0, 0, this);
-    super.paintComponent(g);
-  }
-
-  @Override protected void updateShapeIfBoundsChanged() {
-    Rectangle bounds = getBounds();
-    if (!bounds.equals(getCachedBounds())) {
-      setCachedBounds(bounds);
-      int w = getWidth();
-      int h = getHeight();
-      if (w > 0 && h > 0) {
-        buf = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
-      }
-      setShape(new RoundRectangle2D.Double(0d, 0d, w - 1d, h - 1d, ARC, ARC));
-    }
-    if (buf != null) {
-      Graphics2D g2 = buf.createGraphics();
-      g2.setRenderingHint(
-          RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-      g2.setComposite(AlphaComposite.Clear);
-      g2.fillRect(0, 0, getWidth(), getHeight());
-      g2.setComposite(AlphaComposite.Src);
-      g2.setPaint(getModel().isArmed() ? ARMED_COLOR : BASE_COLOR);
-      g2.fill(getShape());
-      int radius = getRadius();
-      if (radius > 0) {
-        int diameter = radius + radius;
-        g2.setPaint(new RadialGradientPaint(getHoverPoint(), diameter, DIST, COLORS));
-        g2.setComposite(AlphaComposite.SrcAtop);
-        // g2.setClip(shape);
-        double cx = getHoverPoint().getX() - radius;
-        double cy = getHoverPoint().getY() - radius;
-        g2.fill(new Ellipse2D.Double(cx, cy, diameter, diameter));
-      }
-      g2.dispose();
-    }
   }
 }
 
