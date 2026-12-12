@@ -7,10 +7,13 @@ package example;
 import java.awt.*;
 import java.awt.event.ActionEvent;
 import java.awt.event.KeyEvent;
+import java.util.Collections;
 import java.util.HashSet;
+import java.util.Objects;
 import java.util.Set;
 import java.util.logging.Logger;
 import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import javax.swing.*;
 
@@ -19,11 +22,11 @@ public final class MainPanel extends JPanel {
     super(new BorderLayout());
     JTextField field = new JTextField("1, 2, 5");
 
-    DisableItemComboBox<String> combo = new DisableItemComboBox<>(makeModel());
-    combo.setDisableIndexSet(getDisableIndex(field));
+    DisableItemComboBox<String> combo = new DisableItemComboBox<>(createModel());
+    combo.setDisabledIndices(parseIndices(field));
 
     JButton button = new JButton("init");
-    button.addActionListener(e -> combo.setDisableIndexSet(getDisableIndex(field)));
+    button.addActionListener(e -> combo.setDisabledIndices(parseIndices(field)));
 
     Box box = Box.createHorizontalBox();
     box.add(new JLabel("Disabled Item Index:"));
@@ -36,7 +39,7 @@ public final class MainPanel extends JPanel {
     setPreferredSize(new Dimension(320, 240));
   }
 
-  private static ComboBoxModel<String> makeModel() {
+  private static ComboBoxModel<String> createModel() {
     DefaultComboBoxModel<String> model = new DefaultComboBoxModel<>();
     model.addElement("0000000000000");
     model.addElement("111111");
@@ -48,25 +51,21 @@ public final class MainPanel extends JPanel {
     return model;
   }
 
-  private static Set<Integer> getDisableIndex(JTextField field) {
-    return Stream.of(getPara(field))
-        .map(String::trim)
-        .filter(s -> !s.isEmpty())
-        .map(Integer::valueOf)
-        .collect(Collectors.toSet());
-  }
-
-  private static String[] getPara(JTextField field) {
-    String[] list;
+  private static Set<Integer> parseIndices(JTextField field) {
+    Set<Integer> indices;
     try {
-      list = field.getText().split(",");
+      indices = Stream.of(field.getText().split(","))
+          .map(String::trim)
+          .filter(s -> !s.isEmpty())
+          .map(Integer::valueOf)
+          .collect(Collectors.toSet());
     } catch (NumberFormatException ex) {
       UIManager.getLookAndFeel().provideErrorFeedback(field);
       String msg = "invalid value.\n" + ex.getMessage();
       JOptionPane.showMessageDialog(field, msg, "Error", JOptionPane.ERROR_MESSAGE);
-      list = new String[0];
+      indices = Collections.emptySet();
     }
-    return list;
+    return indices;
   }
 
   public static void main(String[] args) {
@@ -92,64 +91,35 @@ public final class MainPanel extends JPanel {
 }
 
 class DisableItemComboBox<E> extends JComboBox<E> {
-  private final Set<Integer> disableIndexSet = new HashSet<>();
-  private boolean isDisableIndex;
-  private final Action up = new AbstractAction() {
-    @Override public void actionPerformed(ActionEvent e) {
-      int si = getSelectedIndex();
-      for (int i = si - 1; i >= 0; i--) {
-        if (isEnabledIndex(i)) {
-          setSelectedIndex(i);
-          break;
-        }
-      }
-    }
-  };
-  private final Action down = new AbstractAction() {
-    @Override public void actionPerformed(ActionEvent e) {
-      int si = getSelectedIndex();
-      for (int i = si + 1; i < getItemCount(); i++) {
-        if (isEnabledIndex(i)) {
-          setSelectedIndex(i);
-          break;
-        }
-      }
-    }
-  };
-
-  // protected DisableItemComboBox() {
-  //   super();
-  // }
+  private final Set<Integer> disabledIndices = new HashSet<>();
+  private boolean selectionRejected;
 
   protected DisableItemComboBox(ComboBoxModel<E> model) {
     super(model);
+    initActions();
   }
-
-  // protected DisableItemComboBox(E[] items) {
-  //   super(items);
-  // }
 
   @Override public void updateUI() {
     setRenderer(null);
     super.updateUI();
     ListCellRenderer<? super E> r = getRenderer();
     setRenderer((list, value, index, isSelected, cellHasFocus) -> {
-      boolean isEnabled = isEnabledIndex(index);
-      Component c = isEnabled
-          ? r.getListCellRendererComponent(list, value, index, isSelected, cellHasFocus)
-          : r.getListCellRendererComponent(list, value, index, false, false);
-      c.setEnabled(isEnabled);
+      boolean enabled = isEnabledIndex(index);
+      Component c = r.getListCellRendererComponent(
+          list, value, index, enabled && isSelected, enabled && cellHasFocus);
+      c.setEnabled(enabled);
       return c;
     });
-    EventQueue.invokeLater(this::initInputMap);
   }
 
-  private void initInputMap() {
+  // The maps owned by the component survive a LookAndFeel change,
+  // so the key bindings need to be registered only once.
+  private void initActions() {
     String selectPrev = "selectPrevious3";
     String selectNext = "selectNext3";
     ActionMap am = getActionMap();
-    am.put(selectPrev, up);
-    am.put(selectNext, down);
+    am.put(selectPrev, createSelectAction(-1));
+    am.put(selectNext, createSelectAction(1));
     InputMap im = getInputMap();
     im.put(KeyStroke.getKeyStroke(KeyEvent.VK_UP, 0), selectPrev);
     im.put(KeyStroke.getKeyStroke(KeyEvent.VK_KP_UP, 0), selectPrev);
@@ -157,29 +127,66 @@ class DisableItemComboBox<E> extends JComboBox<E> {
     im.put(KeyStroke.getKeyStroke(KeyEvent.VK_KP_DOWN, 0), selectNext);
   }
 
+  // Select the nearest enabled item in the direction of the step (-1 or 1)
+  private Action createSelectAction(int step) {
+    return new AbstractAction() {
+      @Override public void actionPerformed(ActionEvent e) {
+        int i = getSelectedIndex() + step;
+        while (i >= 0 && i < getItemCount() && !isEnabledIndex(i)) {
+          i += step;
+        }
+        if (i >= 0 && i < getItemCount()) {
+          setSelectedIndex(i);
+        }
+      }
+    };
+  }
+
   @Override public void setPopupVisible(boolean v) {
-    if (!v && isDisableIndex) {
-      isDisableIndex = false;
-    } else {
+    if (v || !selectionRejected) {
       super.setPopupVisible(v);
     }
   }
 
   @Override public void setSelectedIndex(int index) {
     if (isEnabledIndex(index)) {
-      // isDisableIndex = false;
       super.setSelectedIndex(index);
     } else {
-      isDisableIndex = true;
+      rejectSelection();
     }
   }
 
-  public boolean isEnabledIndex(int idx) {
-    return !disableIndexSet.contains(idx);
+  // The Enter key selects the item highlighted in the popup
+  // via setSelectedItem(...) instead of setSelectedIndex(...).
+  @Override public void setSelectedItem(Object item) {
+    if (isEnabledIndex(indexOf(item))) {
+      super.setSelectedItem(item);
+    } else {
+      rejectSelection();
+    }
   }
 
-  public void setDisableIndexSet(Set<Integer> set) {
-    disableIndexSet.clear();
-    disableIndexSet.addAll(set);
+  // Keep the popup open only during the current event. Otherwise, a selection
+  // rejected without closing the popup (e.g. by the End key) would cause
+  // a later, unrelated request to close the popup to be ignored.
+  private void rejectSelection() {
+    selectionRejected = true;
+    EventQueue.invokeLater(() -> selectionRejected = false);
+  }
+
+  private int indexOf(Object item) {
+    return IntStream.range(0, getItemCount())
+        .filter(i -> Objects.equals(getItemAt(i), item))
+        .findFirst()
+        .orElse(-1);
+  }
+
+  public boolean isEnabledIndex(int index) {
+    return !disabledIndices.contains(index);
+  }
+
+  public void setDisabledIndices(Set<Integer> indices) {
+    disabledIndices.clear();
+    disabledIndices.addAll(indices);
   }
 }
