@@ -107,11 +107,14 @@ class RoundedCornerListCellRenderer<E> implements ListCellRenderer<E> {
         list, value, index, isSelected, cellHasFocus);
     if (c instanceof JLabel) {
       JLabel label = (JLabel) c;
-      label.setOpaque(false);
+      // index < 0: the display area of the JComboBox, its UI sets the selection colors
+      // when focused, so the background must be painted to keep the text readable
+      label.setOpaque(index < 0 && isSelected);
       label.setBorder(BorderFactory.createEmptyBorder(2, 2, 2, 2));
       label.setIconTextGap(0);
       label.setIcon(index >= 0 ? GAP : null);
-      // Nimbus DerivedColor bug?
+      // Nimbus ignores a UIResource foreground such as DerivedColor$UIResource,
+      // so convert it to a plain Color
       Color fgc = isSelected
           ? new Color(list.getSelectionForeground().getRGB())
           : list.getForeground();
@@ -135,7 +138,7 @@ class RoundedCornerListCellRenderer<E> implements ListCellRenderer<E> {
 //         list, value, index, isSelected, cellHasFocus);
 //     if (c instanceof JLabel) {
 //       JLabel label = (JLabel) c;
-//       label.setOpaque(false);
+//       label.setOpaque(index < 0 && isSelected);
 //       label.setBorder(BorderFactory.createEmptyBorder(2, 2, 2, 2));
 //       label.setIconTextGap(0);
 //       label.setIcon(index >= 0 ? GAP : null);
