@@ -5,8 +5,6 @@
 package example;
 
 import java.awt.*;
-import java.awt.geom.Area;
-import java.awt.geom.Rectangle2D;
 import java.awt.geom.RoundRectangle2D;
 import java.util.logging.Logger;
 import javax.swing.*;
@@ -20,6 +18,7 @@ public final class MainPanel extends JPanel {
   private MainPanel() {
     super(new BorderLayout());
     JTable table = new RoundSelectionTable(createModel());
+    table.setAutoCreateRowSorter(true);
     JScrollPane scroll = new JScrollPane(table);
     scroll.setBorder(BorderFactory.createEmptyBorder(5, 5, 5, 5));
     setOpaque(true);
@@ -37,7 +36,9 @@ public final class MainPanel extends JPanel {
     };
     return new DefaultTableModel(data, columnNames) {
       @Override public Class<?> getColumnClass(int column) {
-        return getValueAt(0, column).getClass();
+        // Do not derive the class from the cell value, as it becomes null
+        // when an empty string is entered in the Integer column.
+        return column == 3 ? Integer.class : String.class;
       }
     };
   }
@@ -74,7 +75,6 @@ class RoundSelectionTable extends JTable {
     setRowHeight(24);
     setIntercellSpacing(new Dimension(0, 3));
     setShowGrid(false);
-    setAutoCreateRowSorter(true);
     setRowSelectionAllowed(true);
     setFillsViewportHeight(true);
     TableColumnModel columns = getColumnModel();
@@ -82,11 +82,18 @@ class RoundSelectionTable extends JTable {
     for (int i = 0; i < columns.getColumnCount(); i++) {
       columns.getColumn(i).setCellRenderer(r);
     }
-    updateParentBackground(this);
+    updateScrollPaneBackground();
   }
 
-  private static void updateParentBackground(JTable table) {
-    Container c = SwingUtilities.getAncestorOfClass(JScrollPane.class, table);
+  // The table has no parent yet when updateUI() is called from the constructor,
+  // so the background also has to be updated when the table is added to a JScrollPane.
+  @Override protected void configureEnclosingScrollPane() {
+    super.configureEnclosingScrollPane();
+    updateScrollPaneBackground();
+  }
+
+  private void updateScrollPaneBackground() {
+    Container c = SwingUtilities.getAncestorOfClass(JScrollPane.class, this);
     if (c instanceof JScrollPane) {
       JScrollPane scroll = (JScrollPane) c;
       Color bgc = UIManager.getColor("Table.background");
@@ -98,68 +105,49 @@ class RoundSelectionTable extends JTable {
 
 class RoundSelectionRenderer extends DefaultTableCellRenderer {
   private static final double ARC = 6d;
-  private Position pos;
+  private boolean firstColumn;
+  private boolean lastColumn;
+  private boolean leadRow;
 
-  @Override public void paintComponent(Graphics g) {
+  @Override protected void paintComponent(Graphics g) {
     Graphics2D g2 = (Graphics2D) g.create();
-    g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+    g2.setRenderingHint(
+        RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+    Shape shape = createSelectionShape();
     g2.setColor(getBackground().brighter());
-    double w = getWidth() - 1d;
-    double h = getHeight() - 1d;
-    Area area = pos.getArea(w, h, ARC);
-    g2.fill(area);
-    if (isFocusable()) {
+    g2.fill(shape);
+    if (leadRow) {
       g2.setColor(getBackground());
-      g2.draw(area);
+      g2.draw(shape);
     }
-    super.paintComponent(g);
     g2.dispose();
+    super.paintComponent(g);
   }
 
-  @Override public Component getTableCellRendererComponent(JTable table, Object value, boolean isSelected, boolean hasFocus, int row, int column) {
+  // Extend the sides adjacent to other cells beyond the cell bounds so that
+  // their rounded corners and borders are clipped and the row looks continuous.
+  private Shape createSelectionShape() {
+    double left = firstColumn ? 0d : -ARC;
+    double right = getWidth() - 1d + (lastColumn ? 0d : ARC);
+    double height = getHeight() - 1d;
+    return new RoundRectangle2D.Double(left, 0d, right - left, height, ARC, ARC);
+  }
+
+  @Override public Component getTableCellRendererComponent(
+      JTable table, Object value,
+      boolean isSelected, boolean hasFocus,
+      int row, int column) {
     Component c = super.getTableCellRendererComponent(
         table, value, isSelected, false, row, column);
     if (c instanceof JLabel) {
       JLabel l = (JLabel) c;
       l.setBorder(BorderFactory.createEmptyBorder(0, 5, 0, 5));
       l.setOpaque(false);
-      pos = getPosition(table, column);
-      boolean b = value instanceof Number;
-      l.setHorizontalAlignment(b ? RIGHT : LEFT);
+      l.setHorizontalAlignment(value instanceof Number ? RIGHT : LEFT);
     }
-    c.setFocusable(hasFocus || table.getSelectionModel().getLeadSelectionIndex() == row);
+    firstColumn = column == 0;
+    lastColumn = column == table.getColumnCount() - 1;
+    leadRow = table.getSelectionModel().getLeadSelectionIndex() == row;
     return c;
-  }
-
-  private static Position getPosition(JTable table, int column) {
-    boolean isFirst = column == 0;
-    boolean isLast = column == table.getColumnCount() - 1;
-    Position p;
-    if (isFirst) {
-      p = Position.FIRST;
-    } else if (isLast) {
-      p = Position.LAST;
-    } else {
-      p = Position.MIDDLE;
-    }
-    return p;
-  }
-
-  private enum Position {
-    FIRST, MIDDLE, LAST;
-
-    private Area getArea(double w, double h, double arc) {
-      Area area = new Area();
-      if (this == FIRST) {
-        area.add(new Area(new Rectangle2D.Double(w - arc, 0d, arc + arc, h)));
-        area.add(new Area(new RoundRectangle2D.Double(0d, 0d, w, h, arc, arc)));
-      } else if (this == LAST) {
-        area.add(new Area(new Rectangle2D.Double(-arc, 0d, arc + arc, h)));
-        area.add(new Area(new RoundRectangle2D.Double(0d, 0d, w, h, arc, arc)));
-      } else {
-        area.add(new Area(new Rectangle2D.Double(-arc, 0d, w + arc + arc, h)));
-      }
-      return area;
-    }
   }
 }
