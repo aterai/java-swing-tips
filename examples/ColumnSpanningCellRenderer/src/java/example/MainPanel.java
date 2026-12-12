@@ -25,8 +25,7 @@ public final class MainPanel extends JPanel {
       @Override public void updateUI() {
         setColumnCellRenderer(null);
         super.updateUI();
-        TableCellRenderer r = new ColumnSpanningCellRenderer();
-        setColumnCellRenderer(r);
+        setColumnCellRenderer(new ColumnSpanningCellRenderer());
       }
 
       private void setColumnCellRenderer(TableCellRenderer renderer) {
@@ -68,10 +67,10 @@ public final class MainPanel extends JPanel {
   private static OptionPaneDescription createOptionPaneDescription(String type) {
     String key = type + "Icon";
     Icon icon = UIManager.getIcon("OptionPane." + key);
-    String m1 = "public static final int " + type.toUpperCase(Locale.ENGLISH) + "_MESSAGE";
-    String m2 = "Used for " + type + "messages.";
-    String msg = String.join("\n", m1, m2);
-    return new OptionPaneDescription(key, icon, msg);
+    String declaration = "public static final int " + type.toUpperCase(Locale.ENGLISH) + "_MESSAGE";
+    String usage = "Used for " + type + " messages.";
+    String text = String.join("\n", declaration, usage);
+    return new OptionPaneDescription(key, icon, text);
   }
 
   public static void main(String[] args) {
@@ -97,7 +96,7 @@ public final class MainPanel extends JPanel {
 }
 
 class ColumnSpanningCellRenderer implements TableCellRenderer {
-  private static final int TARGET_IDX = 0;
+  private static final int ICON_COLUMN = 0;
   private final JTextArea textArea = new JTextArea(2, 999_999);
   private final JLabel label = new JLabel();
   private final JLabel iconLabel = new JLabel();
@@ -122,52 +121,40 @@ class ColumnSpanningCellRenderer implements TableCellRenderer {
     iconLabel.setBorder(BorderFactory.createEmptyBorder(0, 4, 0, 4));
     iconLabel.setOpaque(false);
 
-    Border b1 = BorderFactory.createEmptyBorder(2, 2, 2, 2);
-    Border b2 = BorderFactory.createMatteBorder(0, 0, 1, 1, Color.GRAY);
-    label.setBorder(BorderFactory.createCompoundBorder(b2, b1));
+    Border inside = BorderFactory.createEmptyBorder(2, 2, 2, 2);
+    Border outside = BorderFactory.createMatteBorder(0, 0, 1, 1, Color.GRAY);
+    label.setBorder(BorderFactory.createCompoundBorder(outside, inside));
 
     renderer.setOpaque(true);
     renderer.add(label, BorderLayout.NORTH);
+    renderer.add(iconLabel, BorderLayout.WEST);
     renderer.add(scroll);
   }
 
   @Override public Component getTableCellRendererComponent(JTable table, Object value, boolean isSelected, boolean hasFocus, int row, int column) {
-    OptionPaneDescription d;
-    if (value instanceof OptionPaneDescription) {
-      d = (OptionPaneDescription) value;
-      renderer.add(iconLabel, BorderLayout.WEST);
-    } else {
-      String title = Objects.toString(value, "");
-      int mri = table.convertRowIndexToModel(row);
-      Object o = table.getModel().getValueAt(mri, 0);
-      if (o instanceof OptionPaneDescription) {
-        OptionPaneDescription t = (OptionPaneDescription) o;
-        d = new OptionPaneDescription(title, t.getIcon(), t.getText());
-      } else {
-        d = new OptionPaneDescription(title, null, "");
-      }
-      renderer.remove(iconLabel);
-    }
-    label.setText(d.getTitle());
-    textArea.setText(d.getText());
+    // All columns share the icon and text stored in the first column of the same row
+    int modelRow = table.convertRowIndexToModel(row);
+    Object o = table.getModel().getValueAt(modelRow, ICON_COLUMN);
+    OptionPaneDescription d = o instanceof OptionPaneDescription
+        ? (OptionPaneDescription) o
+        : new OptionPaneDescription(Objects.toString(o, ""), null, "");
     iconLabel.setIcon(d.getIcon());
+    textArea.setText(d.getText());
 
-    Rectangle cr = table.getCellRect(row, column, false);
-    // // Flickering on first visible row ?
-    // if (column == TARGET_IDX) {
-    //   cr.x = 0;
-    //   cr.width -= iconLabel.getPreferredSize().width;
-    // } else {
-    //   cr.x -= iconLabel.getPreferredSize().width;
-    // }
-    // textArea.scrollRectToVisible(cr);
-    if (column != TARGET_IDX) {
-      cr.x -= iconLabel.getPreferredSize().width;
-    }
-    scroll.getViewport().setViewPosition(cr.getLocation());
+    boolean isIconColumn = column == ICON_COLUMN;
+    iconLabel.setVisible(isIconColumn);
+    label.setText(isIconColumn ? d.getTitle() : Objects.toString(value, ""));
+
+    // Shift the text horizontally so that it appears to continue from the previous column.
+    // The y-coordinate of the cell must not be used because the text always starts at the top.
+    int x = table.getCellRect(row, column, false).x;
+    int textX = isIconColumn ? x : x - iconLabel.getPreferredSize().width;
+    scroll.getViewport().setViewPosition(new Point(textX, 0));
+
     Color bgc = isSelected ? Color.ORANGE : Color.WHITE;
     renderer.setBackground(bgc);
-    textArea.setBackground(bgc); // Nimbus???
+    // NimbusLookAndFeel paints the background of a JTextArea even if it is not opaque
+    textArea.setBackground(bgc);
     return renderer;
   }
 }
@@ -193,5 +180,10 @@ class OptionPaneDescription {
 
   public String getText() {
     return text;
+  }
+
+  // Used by TableRowSorter to compare the values of the first column
+  @Override public String toString() {
+    return title;
   }
 }
