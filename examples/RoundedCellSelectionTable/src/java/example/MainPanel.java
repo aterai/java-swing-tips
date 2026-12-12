@@ -5,13 +5,11 @@
 package example;
 
 import java.awt.*;
-import java.awt.geom.Area;
-import java.awt.geom.Path2D;
-import java.awt.geom.PathIterator;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.logging.Logger;
 import javax.swing.*;
+import javax.swing.plaf.ColorUIResource;
 import javax.swing.plaf.UIResource;
 import javax.swing.plaf.synth.SynthTableUI;
 import javax.swing.table.DefaultTableModel;
@@ -26,7 +24,9 @@ public final class MainPanel extends JPanel {
     menuBar.add(LookAndFeelUtils.createLookAndFeelMenu());
     EventQueue.invokeLater(() -> getRootPane().setJMenuBar(menuBar));
 
-    JScrollPane scroll = new JScrollPane(new RoundedSelectionTable(createModel())) {
+    JTable table = new RoundedSelectionTable(createModel());
+    table.setAutoCreateRowSorter(true);
+    JScrollPane scroll = new JScrollPane(table) {
       @Override public void updateUI() {
         super.updateUI();
         setBackground(Color.WHITE);
@@ -46,7 +46,21 @@ public final class MainPanel extends JPanel {
     };
     return new DefaultTableModel(data, columnNames) {
       @Override public Class<?> getColumnClass(int column) {
-        return getValueAt(0, column).getClass();
+        // Do not derive the class from the cell value, as it becomes null
+        // when an empty string is entered in the Integer column.
+        Class<?> clz;
+        switch (column) {
+          case 1:
+            clz = Integer.class;
+            break;
+          case 2:
+            clz = Boolean.class;
+            break;
+          default:
+            clz = String.class;
+            break;
+        }
+        return clz;
       }
     };
   }
@@ -74,6 +88,8 @@ public final class MainPanel extends JPanel {
 }
 
 class RoundedSelectionTable extends JTable {
+  private static final int ARC = 8;
+
   protected RoundedSelectionTable(TableModel model) {
     super(model);
   }
@@ -85,19 +101,14 @@ class RoundedSelectionTable extends JTable {
     setCellSelectionEnabled(true);
     setShowGrid(false);
     setIntercellSpacing(new Dimension());
-    setAutoCreateRowSorter(true);
     setBackground(new Color(0x0, true));
     setRowHeight(20);
     if (getUI() instanceof SynthTableUI) {
+      // NimbusLookAndFeel sets selection colors that are not UIResource, so they
+      // would not be replaced after switching to another LookAndFeel.
+      setSelectionBackground(new ColorUIResource(getSelectionBackground()));
+      setSelectionForeground(new ColorUIResource(getSelectionForeground()));
       setDefaultRenderer(Boolean.class, new TransparentBooleanCellRenderer());
-      // UIDefaults d = new UIDefaults();
-      // d.put("Table:\"Table.cellRenderer\".opaque", Boolean.FALSE);
-      // TableCellRenderer r = getDefaultRenderer(Boolean.class);
-      // if (r instanceof JComponent) {
-      //   JComponent c = (JComponent) r;
-      //   c.putClientProperty("Nimbus.Overrides", d);
-      //   c.putClientProperty("Nimbus.Overrides.InheritDefaults", false);
-      // }
     }
   }
 
@@ -117,93 +128,54 @@ class RoundedSelectionTable extends JTable {
     return c;
   }
 
-  @Override public void changeSelection(int rowIndex, int columnIndex, boolean toggle, boolean extend) {
+  // Changing the selection of a cell may also change the rounded corners of the
+  // adjacent cells, so repaint the whole table.
+  @Override public void changeSelection(
+      int rowIndex, int columnIndex, boolean toggle, boolean extend) {
     super.changeSelection(rowIndex, columnIndex, toggle, extend);
     repaint();
   }
 
   @Override protected void paintComponent(Graphics g) {
-    if (getSelectedColumnCount() != 0 && getSelectedRowCount() != 0) {
-      Graphics2D g2 = (Graphics2D) g.create();
-      g2.setRenderingHint(
-          RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-      g2.setPaint(getSelectionBackground());
-      Area selectionArea = new Area();
-      for (int row : getSelectedRows()) {
-        for (int col : getSelectedColumns()) {
-          addArea(selectionArea, row, col);
-        }
+    Graphics2D g2 = (Graphics2D) g.create();
+    g2.setRenderingHint(
+        RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+    g2.setPaint(getSelectionBackground());
+    // The selected cells are always the intersections of the selected rows and
+    // columns, so each pair of contiguous ranges forms a single rectangle.
+    List<int[]> columnRanges = getContiguousRanges(getSelectedColumns());
+    for (int[] rows : getContiguousRanges(getSelectedRows())) {
+      for (int[] columns : columnRanges) {
+        Rectangle r = getCellRect(rows[0], columns[0], true);
+        r.add(getCellRect(rows[1], columns[1], true));
+        g2.fillRoundRect(r.x, r.y, r.width - 1, r.height - 1, ARC, ARC);
       }
-      // Arrays.stream(getSelectedRows())
-      //     .boxed()
-      //     .flatMap(row -> Arrays.stream(getSelectedColumns())
-      //         .filter(col -> isCellSelected(row, col))
-      //         .mapToObj(col -> getCellRect(row, col, true))
-      //         .map(Area::new))
-      //     .forEach(selectionArea::add);
-
-      int arc = 8;
-      // if (!selectionArea.isEmpty()) {
-      for (Area a : GeomUtils.splitIntoSingleLoopAreas(selectionArea)) {
-        // List<Point2D> lst = GeomUtils.convertAreaToListOfPoint2D(a);
-        // g2.fill(GeomUtils.convertRoundedPath(lst, arc / 2d));
-        Rectangle r = a.getBounds();
-        g2.fillRoundRect(r.x, r.y, r.width - 1, r.height - 1, arc, arc);
-      }
-      g2.dispose();
     }
+    g2.dispose();
     super.paintComponent(g);
   }
 
-  private void addArea(Area area, int row, int col) {
-    if (isCellSelected(row, col)) {
-      area.add(new Area(getCellRect(row, col, true)));
-    }
-  }
-}
-
-final class GeomUtils {
-  private GeomUtils() {
-    /* Singleton */
-  }
-
-  // Decompose a multi-loop Area into a list of single-loop Areas.
-  public static List<Area> splitIntoSingleLoopAreas(Area rect) {
-    List<Area> subAreas = new ArrayList<>();
-    Path2D path = new Path2D.Double();
-    PathIterator pi = rect.getPathIterator(null);
-    double[] cd = new double[6];
-    while (!pi.isDone()) {
-      switch (pi.currentSegment(cd)) {
-        case PathIterator.SEG_MOVETO:
-          path.moveTo(cd[0], cd[1]);
-          break;
-        case PathIterator.SEG_LINETO:
-          path.lineTo(cd[0], cd[1]);
-          break;
-        case PathIterator.SEG_QUADTO:
-          path.quadTo(cd[0], cd[1], cd[2], cd[3]);
-          break;
-        case PathIterator.SEG_CUBICTO:
-          path.curveTo(cd[0], cd[1], cd[2], cd[3], cd[4], cd[5]);
-          break;
-        case PathIterator.SEG_CLOSE:
-          path.closePath();
-          subAreas.add(new Area(path));
-          path.reset();
-          break;
-        default:
-          break;
+  // Split the sorted indices into {first, last} pairs of contiguous ranges.
+  private static List<int[]> getContiguousRanges(int... indices) {
+    List<int[]> ranges = new ArrayList<>();
+    int start = 0;
+    for (int i = 1; i <= indices.length; i++) {
+      if (i == indices.length || indices[i] != indices[i - 1] + 1) {
+        ranges.add(new int[] {indices[start], indices[i - 1]});
+        start = i;
       }
-      pi.next();
     }
-    return subAreas;
+    return ranges;
   }
 }
 
+// Unlike SynthBooleanTableCellRenderer, this renderer does not override isOpaque(),
+// so setOpaque(false) also takes effect on the selected cells.
 class TransparentBooleanCellRenderer extends JCheckBox implements TableCellRenderer {
-  @Override public Component getTableCellRendererComponent(JTable table, Object value, boolean isSelected, boolean hasFocus, int row, int column) {
-    // isRowSelected = isSelected;
+  @Override public Component getTableCellRendererComponent(
+      JTable table, Object value,
+      boolean isSelected, boolean hasFocus,
+      int row, int column) {
     setHorizontalAlignment(CENTER);
     setName("Table.cellRenderer");
     if (isSelected) {
@@ -213,18 +185,13 @@ class TransparentBooleanCellRenderer extends JCheckBox implements TableCellRende
       setForeground(resolveColor(table.getForeground()));
       setBackground(resolveColor(table.getBackground()));
     }
-    setSelected(value != null && (Boolean) value);
+    setSelected(Boolean.TRUE.equals(value));
     return this;
   }
 
   private static Color resolveColor(Color color) {
     return color instanceof UIResource ? new Color(color.getRGB()) : color;
   }
-
-  // @Override public boolean isOpaque() {
-  //   return isRowSelected ? true : super.isOpaque();
-  //   return false;
-  // }
 }
 
 final class LookAndFeelUtils {
