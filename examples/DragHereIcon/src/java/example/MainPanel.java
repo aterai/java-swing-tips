@@ -13,29 +13,31 @@ import java.awt.dnd.DropTarget;
 import java.awt.dnd.DropTargetAdapter;
 import java.awt.dnd.DropTargetDragEvent;
 import java.awt.dnd.DropTargetDropEvent;
-import java.awt.font.FontRenderContext;
-import java.awt.font.TextLayout;
-import java.awt.geom.AffineTransform;
-import java.awt.geom.Rectangle2D;
+import java.awt.dnd.DropTargetEvent;
+import java.awt.dnd.DropTargetListener;
+import java.awt.geom.Path2D;
 import java.awt.geom.RoundRectangle2D;
 import java.io.File;
 import java.io.IOException;
 import java.util.List;
 import java.util.logging.Logger;
+import java.util.stream.Collectors;
 import javax.swing.*;
 
 public final class MainPanel extends JPanel {
   private MainPanel() {
     super();
-    JLabel l = new JLabel(new DragHereIcon());
-    l.setText("<html>Drag <b>Files</b> Here");
-    l.setVerticalTextPosition(SwingConstants.BOTTOM);
-    l.setHorizontalTextPosition(SwingConstants.CENTER);
-    l.setForeground(Color.GRAY);
-    l.setFont(new Font(Font.SERIF, Font.PLAIN, 24));
-    l.setDropTarget(new DropTarget(l, DnDConstants.ACTION_COPY, new FileDropListener(), true));
-    // Test: l.setTransferHandler(new FileTransferHandler());
-    add(l);
+    DragHereIcon icon = new DragHereIcon();
+    JLabel label = new JLabel(icon);
+    label.setText("<html>Drag <b>Files</b> Here");
+    label.setVerticalTextPosition(SwingConstants.BOTTOM);
+    label.setHorizontalTextPosition(SwingConstants.CENTER);
+    label.setForeground(Color.GRAY);
+    label.setFont(new Font(Font.SERIF, Font.PLAIN, 24));
+    DropTargetListener listener = new FileDropListener(new ArrowAnimator(label, icon));
+    label.setDropTarget(new DropTarget(label, DnDConstants.ACTION_COPY, listener, true));
+    // Test: label.setTransferHandler(new FileTransferHandler());
+    add(label);
     setPreferredSize(new Dimension(320, 240));
   }
 
@@ -66,19 +68,37 @@ class DragHereIcon implements Icon {
   private static final int ICON_HEIGHT = 100;
   private static final float BORDER_SIZE = 8f;
   private static final float SLIT_WIDTH = 8f;
+  private static final float ARROW_STROKE = 4f;
   private static final int ARC_SIZE = 16;
   private static final int SLIT_NUM = 3;
   private static final Shape BORDER = new RoundRectangle2D.Double(
       BORDER_SIZE, BORDER_SIZE,
       ICON_WIDTH - 2 * BORDER_SIZE - 1, ICON_HEIGHT - 2 * BORDER_SIZE - 1,
       ARC_SIZE, ARC_SIZE);
-  private static final Font FONT = new Font(Font.MONOSPACED, Font.BOLD, ICON_WIDTH);
-  // FontRenderContext FRC = new FontRenderContext(null, true, true);
-  // U+21E9: DOWNWARDS WHITE ARROW
-  // Shape ARROW = new TextLayout("\u21E9", FONT, FRC).getOutline(null);
-  // U+2B07: DOWNWARDS BLACK ARROW
-  // private static final Shape ARROW = new TextLayout("\u2B07", font, frc).getOutline(null);
+  private static final Shape ARROW = createArrow(40d, 46d);
   private static final Color LINE_COLOR = Color.GRAY;
+  private double arrowOffset;
+
+  // Creates a downward arrow centered at the origin
+  private static Shape createArrow(double width, double height) {
+    double headX = width / 2d;
+    double shaftX = width / 4d;
+    double tipY = height / 2d;
+    Path2D path = new Path2D.Double();
+    path.moveTo(-shaftX, -tipY);
+    path.lineTo(shaftX, -tipY);
+    path.lineTo(shaftX, 0d);
+    path.lineTo(headX, 0d);
+    path.lineTo(0d, tipY);
+    path.lineTo(-headX, 0d);
+    path.lineTo(-shaftX, 0d);
+    path.closePath();
+    return path;
+  }
+
+  public void setArrowOffset(double offset) {
+    arrowOffset = offset;
+  }
 
   @Override public void paintIcon(Component c, Graphics g, int x, int y) {
     Graphics2D g2 = (Graphics2D) g.create();
@@ -101,21 +121,12 @@ class DragHereIcon implements Icon {
       g2.drawLine(0, a, m, a);
     }
 
-    // g2.drawLine(1 * v, 0 * v, 1 * v, 4 * v);
-    // g2.drawLine(2 * v, 0 * v, 2 * v, 4 * v);
-    // g2.drawLine(3 * v, 0 * v, 3 * v, 4 * v);
-    // g2.drawLine(0 * v, 1 * v, 4 * v, 1 * v);
-    // g2.drawLine(0 * v, 2 * v, 4 * v, 2 * v);
-    // g2.drawLine(0 * v, 3 * v, 4 * v, 3 * v);
-
-    FontRenderContext frc = g2.getFontRenderContext();
-    Shape arrow = new TextLayout("⇩", FONT, frc).getOutline(null);
+    // Prevent the outline from snapping to whole pixels during the animation
+    g2.setRenderingHint(RenderingHints.KEY_STROKE_CONTROL, RenderingHints.VALUE_STROKE_PURE);
+    g2.translate(ICON_WIDTH / 2d, ICON_HEIGHT / 2d + arrowOffset);
+    g2.setStroke(new BasicStroke(ARROW_STROKE));
     g2.setPaint(LINE_COLOR);
-    Rectangle2D b = arrow.getBounds2D();
-    double cx = ICON_WIDTH / 2d - b.getCenterX();
-    double cy = ICON_HEIGHT / 2d - b.getCenterY();
-    AffineTransform toCenterAt = AffineTransform.getTranslateInstance(cx, cy);
-    g2.fill(toCenterAt.createTransformedShape(arrow));
+    g2.draw(ARROW);
     g2.dispose();
   }
 
@@ -128,33 +139,100 @@ class DragHereIcon implements Icon {
   }
 }
 
+class ArrowAnimator {
+  private static final int DELAY = 20;
+  private static final int FRAMES_PER_CYCLE = 40;
+  private static final double AMPLITUDE = 6d;
+  private final Component component;
+  private final DragHereIcon icon;
+  private final Timer timer = new Timer(DELAY, e -> nextFrame());
+  private int frame;
+
+  protected ArrowAnimator(Component component, DragHereIcon icon) {
+    this.component = component;
+    this.icon = icon;
+  }
+
+  public void start() {
+    // Do nothing if already running, since dragOver is called repeatedly
+    timer.start();
+  }
+
+  public void stop() {
+    timer.stop();
+    moveArrow(0);
+  }
+
+  private void nextFrame() {
+    moveArrow((frame + 1) % FRAMES_PER_CYCLE);
+  }
+
+  private void moveArrow(int nextFrame) {
+    frame = nextFrame;
+    icon.setArrowOffset(AMPLITUDE * Math.sin(2d * Math.PI * frame / FRAMES_PER_CYCLE));
+    component.repaint();
+  }
+}
+
 class FileDropListener extends DropTargetAdapter {
+  private final ArrowAnimator animator;
+
+  protected FileDropListener(ArrowAnimator animator) {
+    super();
+    this.animator = animator;
+  }
+
+  @Override public void dragEnter(DropTargetDragEvent e) {
+    updateDragStatus(e);
+  }
+
   @Override public void dragOver(DropTargetDragEvent e) {
-    if (e.isDataFlavorSupported(DataFlavor.javaFileListFlavor)) {
-      e.acceptDrag(DnDConstants.ACTION_COPY);
-    } else {
-      e.rejectDrag();
-    }
+    updateDragStatus(e);
+  }
+
+  @Override public void dragExit(DropTargetEvent e) {
+    animator.stop();
   }
 
   @Override public void drop(DropTargetDropEvent e) {
-    try {
-      if (e.isDataFlavorSupported(DataFlavor.javaFileListFlavor)) {
-        e.acceptDrop(DnDConstants.ACTION_COPY);
-        Transferable t = e.getTransferable();
-        List<?> list = (List<?>) t.getTransferData(DataFlavor.javaFileListFlavor);
-        String str = list.stream()
-            .filter(File.class::isInstance)
-            .map(o -> ((File) o).getAbsolutePath() + "<br>")
-            .reduce("<html>", String::concat);
-        JOptionPane.showMessageDialog(null, str);
-        e.dropComplete(true);
-      } else {
-        e.rejectDrop();
+    // dragExit is not called when the files are dropped
+    animator.stop();
+    if (e.isDataFlavorSupported(DataFlavor.javaFileListFlavor)) {
+      e.acceptDrop(DnDConstants.ACTION_COPY);
+      String paths = getFilePaths(e.getTransferable());
+      // Complete the drop before opening the modal dialog so as not to block the drag source
+      e.dropComplete(!paths.isEmpty());
+      if (!paths.isEmpty()) {
+        Component c = e.getDropTargetContext().getComponent();
+        JOptionPane.showMessageDialog(c.getParent(), paths);
       }
-    } catch (UnsupportedFlavorException | IOException ex) {
+    } else {
       e.rejectDrop();
     }
+  }
+
+  private void updateDragStatus(DropTargetDragEvent e) {
+    if (e.isDataFlavorSupported(DataFlavor.javaFileListFlavor)) {
+      e.acceptDrag(DnDConstants.ACTION_COPY);
+      animator.start();
+    } else {
+      e.rejectDrag();
+      animator.stop();
+    }
+  }
+
+  private static String getFilePaths(Transferable transferable) {
+    String paths;
+    try {
+      List<?> list = (List<?>) transferable.getTransferData(DataFlavor.javaFileListFlavor);
+      paths = list.stream()
+          .filter(File.class::isInstance)
+          .map(o -> ((File) o).getAbsolutePath())
+          .collect(Collectors.joining("\n"));
+    } catch (UnsupportedFlavorException | IOException ex) {
+      paths = "";
+    }
+    return paths;
   }
 }
 
