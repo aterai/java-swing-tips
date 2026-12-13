@@ -15,6 +15,7 @@ import java.util.Objects;
 import java.util.logging.Logger;
 import javax.swing.*;
 import javax.swing.event.ChangeEvent;
+import javax.swing.plaf.ColorUIResource;
 import javax.swing.plaf.LayerUI;
 import javax.swing.plaf.UIResource;
 import javax.swing.plaf.synth.SynthTableUI;
@@ -85,7 +86,20 @@ class TranslucentCellSelectionTable extends JTable {
   }
 
   @Override public void updateUI() {
+    // Changing to Nimbus LAF and back doesn't reset look and feel of JTable completely
+    // https://bugs.openjdk.org/browse/JDK-6788475
+    // Set a temporary ColorUIResource to avoid this issue
+    setSelectionForeground(new ColorUIResource(Color.RED));
+    setSelectionBackground(new ColorUIResource(Color.RED));
     super.updateUI();
+    // SynthTableUI#uninstallDefaults() restores the default renderers that were
+    // replaced when it was installed, after JTable#updateUI() has updated the UI
+    // of the current default renderers, so update them again here.
+    for (Object renderer : defaultRenderersByColumnClass.values()) {
+      if (renderer instanceof JComponent) {
+        ((JComponent) renderer).updateUI();
+      }
+    }
     // If override JTable#paintComponent(...), need to use setOpaque(false)
     // setOpaque(false);
     setCellSelectionEnabled(true);
