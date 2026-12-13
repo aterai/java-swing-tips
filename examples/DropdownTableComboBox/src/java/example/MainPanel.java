@@ -13,6 +13,7 @@ import java.awt.event.MouseListener;
 import java.util.Objects;
 import java.util.logging.Logger;
 import javax.swing.*;
+import javax.swing.plaf.ColorUIResource;
 import javax.swing.plaf.basic.BasicComboPopup;
 import javax.swing.plaf.basic.ComboPopup;
 import javax.swing.plaf.metal.MetalComboBoxUI;
@@ -52,6 +53,10 @@ public final class MainPanel extends JPanel {
     box.add(new JLabel("height: "));
     box.add(heightField);
     box.add(Box.createHorizontalGlue());
+
+    JMenuBar mb = new JMenuBar();
+    mb.add(LookAndFeelUtils.createLookAndFeelMenu());
+    EventQueue.invokeLater(() -> getRootPane().setJMenuBar(mb));
 
     add(box, BorderLayout.NORTH);
     setPreferredSize(new Dimension(320, 240));
@@ -167,11 +172,11 @@ class DropdownTableComboBox extends JComboBox<PaperSize> {
 
   @Override public void updateUI() {
     super.updateUI();
+    // The JTable is not in the component hierarchy while the dropdown list is hidden,
+    // so SwingUtilities#updateComponentTreeUI(...) does not reach it.
+    // JTable#updateUI() does not update the JTableHeader either,
+    // because the header still has a parent (the JScrollPane of the previous popup)
     EventQueue.invokeLater(() -> {
-      // The JTable is not in the component hierarchy while the dropdown list is hidden,
-      // so SwingUtilities#updateComponentTreeUI(...) does not reach it.
-      // JTable#updateUI() does not update the JTableHeader either,
-      // because the header still has a parent (the JScrollPane of the previous popup)
       SwingUtilities.updateComponentTreeUI(table);
       SwingUtilities.updateComponentTreeUI(table.getTableHeader());
       setUI(new MetalComboBoxUI() {
@@ -190,7 +195,7 @@ class DropdownTable extends JTable {
     Component c = super.prepareRenderer(renderer, row, column);
     if (highlighter != null && highlighter.isHighlightedRow(row)) {
       c.setForeground(getSelectionForeground());
-      c.setBackground(getSelectionBackground().brighter());
+      c.setBackground(blend(getSelectionBackground(), getBackground()));
     } else if (isRowSelected(row)) {
       c.setForeground(getSelectionForeground());
       c.setBackground(getSelectionBackground());
@@ -201,10 +206,32 @@ class DropdownTable extends JTable {
     return c;
   }
 
+  // Color#brighter() turns a light selection color (such as the one of
+  // MetalLookAndFeel: 184, 207, 229) into white, which is the same as the background
+  private static Color blend(Color c1, Color c2) {
+    return new Color(
+        (c1.getRed() + c2.getRed()) / 2,
+        (c1.getGreen() + c2.getGreen()) / 2,
+        (c1.getBlue() + c2.getBlue()) / 2);
+  }
+
   @Override public void updateUI() {
+    // Changing to Nimbus LAF and back doesn't reset look and feel of JTable completely
+    // https://bugs.openjdk.org/browse/JDK-6788475
+    // Set a temporary ColorUIResource to avoid this issue
+    setSelectionForeground(new ColorUIResource(Color.RED));
+    setSelectionBackground(new ColorUIResource(Color.RED));
     removeMouseListener(highlighter);
     removeMouseMotionListener(highlighter);
     super.updateUI();
+    // SynthTableUI#uninstallDefaults() restores the default renderers that were
+    // replaced when it was installed, after JTable#updateUI() has updated the UI
+    // of the current default renderers, so update them again here.
+    for (Object renderer : defaultRenderersByColumnClass.values()) {
+      if (renderer instanceof JComponent) {
+        ((JComponent) renderer).updateUI();
+      }
+    }
     highlighter = new RowHighlightListener();
     addMouseListener(highlighter);
     addMouseMotionListener(highlighter);
@@ -312,5 +339,61 @@ class RowHighlightListener extends MouseAdapter {
   @Override public void mouseExited(MouseEvent e) {
     highlightedRow = -1;
     e.getComponent().repaint();
+  }
+}
+
+final class LookAndFeelUtils {
+  private static String lookAndFeel = UIManager.getLookAndFeel().getClass().getName();
+
+  private LookAndFeelUtils() {
+    /* Singleton */
+  }
+
+  public static JMenu createLookAndFeelMenu() {
+    JMenu menu = new JMenu("LookAndFeel");
+    ButtonGroup buttonGroup = new ButtonGroup();
+    for (UIManager.LookAndFeelInfo info : UIManager.getInstalledLookAndFeels()) {
+      AbstractButton b = createButton(info);
+      initLookAndFeelAction(info, b);
+      menu.add(b);
+      buttonGroup.add(b);
+    }
+    return menu;
+  }
+
+  private static AbstractButton createButton(UIManager.LookAndFeelInfo info) {
+    boolean selected = info.getClassName().equals(lookAndFeel);
+    return new JRadioButtonMenuItem(info.getName(), selected);
+  }
+
+  public static void initLookAndFeelAction(UIManager.LookAndFeelInfo info, AbstractButton b) {
+    String cmd = info.getClassName();
+    b.setText(info.getName());
+    b.setActionCommand(cmd);
+    b.setHideActionText(true);
+    b.addActionListener(e -> setLookAndFeel(cmd));
+  }
+
+  private static void setLookAndFeel(String newLookAndFeel) {
+    String oldLookAndFeel = lookAndFeel;
+    if (!oldLookAndFeel.equals(newLookAndFeel)) {
+      try {
+        UIManager.setLookAndFeel(newLookAndFeel);
+        lookAndFeel = newLookAndFeel;
+      } catch (UnsupportedLookAndFeelException ignored) {
+        Toolkit.getDefaultToolkit().beep();
+      } catch (ClassNotFoundException | InstantiationException | IllegalAccessException ex) {
+        Logger.getGlobal().severe(ex::getMessage);
+        return;
+      }
+      updateLookAndFeel();
+      // firePropertyChange("lookAndFeel", oldLookAndFeel, newLookAndFeel);
+    }
+  }
+
+  private static void updateLookAndFeel() {
+    for (Window window : Window.getWindows()) {
+      SwingUtilities.updateComponentTreeUI(window);
+    }
   }
 }
