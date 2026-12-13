@@ -346,9 +346,9 @@ final class Segment extends JLabel {
     applyState();
   }
 
-  public void setState(boolean lit, boolean current) {
-    this.lit = lit;
-    this.current = current;
+  public void setState(boolean isLit, boolean isCurrent) {
+    this.lit = isLit;
+    this.current = isCurrent;
     applyState();
     repaint();
   }
