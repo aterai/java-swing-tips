@@ -71,20 +71,26 @@ class CenteredTabbedPane extends JTabbedPane {
   @Override public void doLayout() {
     int placement = getTabPlacement();
     if (placement == TOP || placement == BOTTOM) {
+      // Changing the margins revalidates this component,
+      // so defer it until the current layout has finished
       EventQueue.invokeLater(this::updateTabAreaMargins);
     }
     super.doLayout();
   }
 
   private void updateTabAreaMargins() {
-    int allWidth = IntStream.range(0, getTabCount())
-        .map(i -> getBoundsAt(i).width).sum();
+    int totalTabWidth = IntStream.range(0, getTabCount())
+        .map(i -> getBoundsAt(i).width)
+        .sum();
     Rectangle r = SwingUtilities.calculateInnerArea(this, null);
-    int w2 = Math.max(0, (r.width - allWidth) / 2);
-    Insets ins = new Insets(3, w2, 4, 0);
-    UIDefaults d = new UIDefaults();
-    d.put("TabbedPane:TabbedPaneTabArea.contentMargins", ins);
-    putClientProperty("Nimbus.Overrides", d);
+    int leftMargin = Math.max(0, (r.width - totalTabWidth) / 2);
+    UIDefaults overrides = new UIDefaults();
+    overrides.put(
+        "TabbedPane:TabbedPaneTabArea.contentMargins",
+        new Insets(3, leftMargin, 4, 0));
+    // UIDefaults are compared by content, so setting the same margins again
+    // fires no PropertyChangeEvent and does not cause an endless layout loop
+    putClientProperty("Nimbus.Overrides", overrides);
     putClientProperty("Nimbus.Overrides.InheritDefaults", true);
   }
 }
@@ -165,8 +171,8 @@ final class TabbedPanePopupMenu extends JPopupMenu {
     AtomicInteger counter = new AtomicInteger();
     add("New tab").addActionListener(e -> {
       JTabbedPane tabbedPane = (JTabbedPane) getInvoker();
-      int iv = counter.getAndIncrement();
-      tabbedPane.addTab("Title: " + iv, new JLabel("Tab: " + iv));
+      int number = counter.getAndIncrement();
+      tabbedPane.addTab("Title: " + number, new JLabel("Tab: " + number));
       tabbedPane.setSelectedIndex(tabbedPane.getTabCount() - 1);
     });
     addSeparator();
@@ -186,9 +192,9 @@ final class TabbedPanePopupMenu extends JPopupMenu {
       JTabbedPane tabbedPane = (JTabbedPane) getInvoker();
       int idx = tabbedPane.getSelectedIndex();
       String title = tabbedPane.getTitleAt(idx);
-      Component cmp = tabbedPane.getComponentAt(idx);
+      Component component = tabbedPane.getComponentAt(idx);
       tabbedPane.removeAll();
-      tabbedPane.addTab(title, cmp);
+      tabbedPane.addTab(title, component);
     });
   }
 
