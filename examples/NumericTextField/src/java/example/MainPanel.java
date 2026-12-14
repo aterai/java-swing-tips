@@ -6,6 +6,7 @@ package example;
 
 import java.awt.*;
 import java.text.NumberFormat;
+import java.text.ParseException;
 import java.util.Objects;
 import java.util.logging.Logger;
 import javax.swing.*;
@@ -25,46 +26,46 @@ public final class MainPanel extends JPanel {
     Box box = Box.createVerticalBox();
     box.setBorder(BorderFactory.createTitledBorder("TextField"));
     box.add(new JLabel("InputVerifier"));
-    box.add(makeTextField1());
+    box.add(createInputVerifierField());
     box.add(Box.createVerticalStrut(10));
 
     box.add(new JLabel("Custom Document"));
-    box.add(makeTextField2());
+    box.add(createIntegerDocumentField());
     box.add(Box.createVerticalStrut(10));
 
     box.add(new JLabel("DocumentFilter"));
-    box.add(makeTextField3());
+    box.add(createDocumentFilterField());
     box.add(Box.createVerticalStrut(10));
 
     box.add(new JLabel("FormatterFactory"));
-    box.add(makeFormattedTextField());
+    box.add(createFormattedTextField());
     box.add(Box.createVerticalStrut(10));
 
     JPanel p = new JPanel(new BorderLayout(5, 5));
     p.setBorder(BorderFactory.createTitledBorder("Spinner"));
     p.add(new JLabel("SpinnerNumberModel"), BorderLayout.NORTH);
-    p.add(makeSpinner());
+    p.add(createSpinner());
 
     add(box, BorderLayout.NORTH);
     add(Box.createRigidArea(new Dimension(320, 16)));
     add(p, BorderLayout.SOUTH);
   }
 
-  private static JTextField makeTextField1() {
+  private static JTextField createInputVerifierField() {
     JTextField field = new JTextField("1000");
     field.setHorizontalAlignment(SwingConstants.RIGHT);
     field.setInputVerifier(new IntegerInputVerifier());
     return field;
   }
 
-  private static JTextField makeTextField2() {
+  private static JTextField createIntegerDocumentField() {
     JTextField field = new JTextField();
     field.setDocument(new IntegerDocument());
     field.setText("2000");
     return field;
   }
 
-  private static JTextField makeTextField3() {
+  private static JTextField createDocumentFilterField() {
     JTextField field = new JTextField();
     Document doc = field.getDocument();
     if (doc instanceof AbstractDocument) {
@@ -74,7 +75,7 @@ public final class MainPanel extends JPanel {
     return field;
   }
 
-  private static JFormattedTextField makeFormattedTextField() {
+  private static JFormattedTextField createFormattedTextField() {
     JFormattedTextField field = new JFormattedTextField();
     field.setFormatterFactory(new NumberFormatterFactory());
     field.setHorizontalAlignment(SwingConstants.RIGHT);
@@ -82,11 +83,14 @@ public final class MainPanel extends JPanel {
     return field;
   }
 
-  private static JSpinner makeSpinner() {
-    SpinnerModel model = new SpinnerNumberModel(0, 0, Integer.MAX_VALUE, 1);
-    JSpinner spinner = new JSpinner(model);
+  private static JSpinner createSpinner() {
+    // Use Long so that an input larger than Integer.MAX_VALUE is rejected instead of overflowing
+    Long value = 5000L;
+    Long min = 0L;
+    Long max = (long) Integer.MAX_VALUE;
+    Long step = 1L;
+    JSpinner spinner = new JSpinner(new SpinnerNumberModel(value, min, max, step));
     ((JSpinner.NumberEditor) spinner.getEditor()).getFormat().setGroupingUsed(false);
-    spinner.setValue(5000);
     return spinner;
   }
 
@@ -136,34 +140,26 @@ class IntegerInputVerifier extends InputVerifier {
 // https://web.archive.org/web/20050523001117/http://java.sun.com/developer/JDCTechTips/2005/tt0518.html
 // Validating with a Custom Document
 class IntegerDocument extends PlainDocument {
-  @Override public void insertString(int offset, String str, AttributeSet attributes) throws BadLocationException {
-    if (Objects.nonNull(str)) {
-      String newValue;
-      int length = getLength();
-      if (length == 0) {
-        newValue = str;
-      } else {
-        String currentContent = getText(0, length);
-        StringBuilder currentBuffer = new StringBuilder(currentContent);
-        currentBuffer.insert(offset, str);
-        newValue = currentBuffer.toString();
-      }
-      checkInput(newValue, offset);
-      super.insertString(offset, str, attributes);
-    }
+  @Override public void insertString(int offset, String str, AttributeSet attr) throws BadLocationException {
+    replace(offset, 0, str, attr);
   }
 
   @Override public void remove(int offset, int length) throws BadLocationException {
-    int currentLength = getLength();
-    String currentContent = getText(0, currentLength);
-    String before = currentContent.substring(0, offset);
-    String after = currentContent.substring(length + offset, currentLength);
-    String newValue = before + after;
-    checkInput(newValue, offset);
-    super.remove(offset, length);
+    replace(offset, length, "", null);
   }
 
-  private void checkInput(String value, int offset) throws BadLocationException {
+  // AbstractDocument#replace(...) calls remove(...) and then insertString(...), so validating them
+  // separately would delete the selected text even if the replacement text is rejected
+  @Override public void replace(int offset, int length, String text, AttributeSet attrs) throws BadLocationException {
+    int end = offset + length;
+    String before = getText(0, offset);
+    String after = getText(end, getLength() - end);
+    checkInput(before + Objects.toString(text, "") + after, offset);
+    super.remove(offset, length);
+    super.insertString(offset, text, attrs);
+  }
+
+  private static void checkInput(String value, int offset) throws BadLocationException {
     if (!value.isEmpty()) {
       try {
         Integer.parseInt(value);
@@ -190,12 +186,10 @@ class IntegerDocumentFilter extends DocumentFilter {
 
   @Override public void replace(FilterBypass fb, int offset, int length, String text, AttributeSet attrs) throws BadLocationException {
     Document doc = fb.getDocument();
-    int currentLength = doc.getLength();
-    String currentContent = doc.getText(0, currentLength);
-    String before = currentContent.substring(0, offset);
-    String after = currentContent.substring(length + offset, currentLength);
-    String newValue = before + Objects.toString(text, "") + after;
-    checkInput(newValue, offset);
+    int end = offset + length;
+    String before = doc.getText(0, offset);
+    String after = doc.getText(end, doc.getLength() - end);
+    checkInput(before + Objects.toString(text, "") + after, offset);
     fb.replace(offset, length, text, attrs);
   }
 
@@ -213,28 +207,29 @@ class IntegerDocumentFilter extends DocumentFilter {
 // How to Use Formatted Text Fields (The Java™ Tutorials > ... > Using Swing Components)
 // https://docs.oracle.com/javase/tutorial/uiswing/components/formattedtextfield.html
 class NumberFormatterFactory extends DefaultFormatterFactory {
-  // private static NumberFormat amountEditFormat = NumberFormat.getNumberInstance();
-  // private static NumberFormat amountDisplayFormat = NumberFormat.getCurrencyInstance();
-  // private static MaskFormatter mf;
-  private static final NumberFormatter FORMATTER = new NumberFormatter();
-
-  static {
-    // amountDisplayFormat.setMinimumFractionDigits(0);
-    // amountEditFormat.setGroupingUsed(false);
-    // try {
-    //   mf = new MaskFormatter("#######");
-    // } catch (ParseException ex) {}
-    FORMATTER.setValueClass(Integer.class);
-    ((NumberFormat) FORMATTER.getFormat()).setGroupingUsed(false);
+  protected NumberFormatterFactory() {
+    // A formatter must not be shared between multiple JFormattedTextFields
+    super(createFormatter());
   }
 
-  protected NumberFormatterFactory() {
-    super(FORMATTER, FORMATTER, FORMATTER);
-    // super(new NumberFormatter(amountEditFormat),
-    //     new NumberFormatter(amountEditFormat),
-    //     new NumberFormatter(amountEditFormat));
-    // super(new NumberFormatter(amountDisplayFormat),
-    //     new NumberFormatter(amountDisplayFormat),
-    //     new NumberFormatter(amountEditFormat));
+  private static NumberFormatter createFormatter() {
+    NumberFormat format = NumberFormat.getIntegerInstance();
+    format.setGroupingUsed(false);
+    NumberFormatter formatter = new ClampedIntegerFormatter(format);
+    formatter.setValueClass(Long.class);
+    return formatter;
+  }
+}
+
+class ClampedIntegerFormatter extends NumberFormatter {
+  protected ClampedIntegerFormatter(NumberFormat format) {
+    super(format);
+  }
+
+  // If the value class is Integer, NumberFormatter converts the parsed number with
+  // Number#intValue(), which overflows, so parse it as Long and clamp it to the int range
+  @Override public Object stringToValue(String text) throws ParseException {
+    long value = ((Number) super.stringToValue(text)).longValue();
+    return (int) Math.max(Integer.MIN_VALUE, Math.min(Integer.MAX_VALUE, value));
   }
 }
