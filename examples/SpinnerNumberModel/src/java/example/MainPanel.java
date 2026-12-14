@@ -14,43 +14,46 @@ public final class MainPanel extends JPanel {
   @SuppressWarnings("PMD.UnnecessaryBoxing")
   private MainPanel() {
     super(new BorderLayout());
-    List<SpinnerNumberModel> list1 = Arrays.asList(
-        new SpinnerNumberModel(Byte.MAX_VALUE, (byte) 0, Byte.MAX_VALUE, (byte) 1),
-        new SpinnerNumberModel(Short.MAX_VALUE, (short) 0, Short.MAX_VALUE, (short) 1),
+    // Pass wrapper objects to select the (Number, Comparable, Comparable, Number)
+    // constructor. Primitive byte and short arguments would be widened to int,
+    // and long to double.
+    List<SpinnerNumberModel> typedModels = Arrays.asList(
+        new SpinnerNumberModel(
+            Byte.valueOf(Byte.MAX_VALUE),
+            Byte.valueOf((byte) 0),
+            Byte.valueOf(Byte.MAX_VALUE),
+            Byte.valueOf((byte) 1)),
+        new SpinnerNumberModel(
+            Short.valueOf(Short.MAX_VALUE),
+            Short.valueOf((short) 0),
+            Short.valueOf(Short.MAX_VALUE),
+            Short.valueOf((short) 1)),
         new SpinnerNumberModel(Integer.MAX_VALUE, 0, Integer.MAX_VALUE, 1),
-        new SpinnerNumberModel(Long.MAX_VALUE, 0L, Long.MAX_VALUE, 1L));
+        createLongModel(Long.MAX_VALUE));
 
-    List<SpinnerNumberModel> list2 = Arrays.asList(
-        new SpinnerNumberModel(
-            Long.valueOf(Byte.MAX_VALUE),
-            Long.valueOf(0),
-            Long.valueOf(Byte.MAX_VALUE),
-            Long.valueOf(1)),
-        new SpinnerNumberModel(
-            Long.valueOf(Short.MAX_VALUE),
-            Long.valueOf(0),
-            Long.valueOf(Short.MAX_VALUE),
-            Long.valueOf(1)),
-        new SpinnerNumberModel(
-            Long.valueOf(Integer.MAX_VALUE),
-            Long.valueOf(0),
-            Long.valueOf(Integer.MAX_VALUE),
-            Long.valueOf(1)),
-        new SpinnerNumberModel(
-            Long.valueOf(Long.MAX_VALUE),
-            Long.valueOf(0),
-            Long.valueOf(Long.MAX_VALUE),
-            Long.valueOf(1)));
+    List<SpinnerNumberModel> longModels = Arrays.asList(
+        createLongModel(Byte.MAX_VALUE),
+        createLongModel(Short.MAX_VALUE),
+        createLongModel(Integer.MAX_VALUE),
+        createLongModel(Long.MAX_VALUE));
 
     Box box = Box.createVerticalBox();
-    box.add(makeTitledPanel("Byte, Short, Integer, Long", makeSpinnerListPanel(list1)));
-    box.add(makeTitledPanel("Long.valueOf", makeSpinnerListPanel(list2)));
+    box.add(createTitledPanel(
+        "Byte, Short, Integer, Long", createSpinnerListPanel(typedModels)));
+    box.add(createTitledPanel(
+        "Long.valueOf", createSpinnerListPanel(longModels)));
     box.setBorder(BorderFactory.createEmptyBorder(2, 2, 2, 2));
     add(box, BorderLayout.NORTH);
     setPreferredSize(new Dimension(320, 240));
   }
 
-  private static Box makeSpinnerListPanel(List<SpinnerNumberModel> list) {
+  @SuppressWarnings("PMD.UnnecessaryBoxing")
+  private static SpinnerNumberModel createLongModel(long max) {
+    return new SpinnerNumberModel(
+        Long.valueOf(max), Long.valueOf(0L), Long.valueOf(max), Long.valueOf(1L));
+  }
+
+  private static Box createSpinnerListPanel(List<SpinnerNumberModel> list) {
     Box box = Box.createVerticalBox();
     list.stream().map(JSpinner::new).forEach(spinner -> {
       box.add(spinner);
@@ -59,7 +62,7 @@ public final class MainPanel extends JPanel {
     return box;
   }
 
-  private static Component makeTitledPanel(String title, Component c) {
+  private static Component createTitledPanel(String title, Component c) {
     JPanel p = new JPanel(new BorderLayout());
     p.setBorder(BorderFactory.createTitledBorder(title));
     p.add(c);
