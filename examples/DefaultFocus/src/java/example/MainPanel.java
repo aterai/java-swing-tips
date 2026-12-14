@@ -27,17 +27,14 @@ public final class MainPanel extends JPanel {
     LOGGER.addHandler(new TextAreaHandler(new TextAreaOutputStream(log)));
 
     JTextField field = new JTextField();
-    JButton nb = new JButton("NORTH");
-    JButton sb = new JButton("SOUTH");
-    JButton wb = new JButton("WEST");
-    JButton eb = new JButton("EAST");
+    JButton eastButton = new JButton("EAST");
 
     JPanel p = new JPanel(new BorderLayout(5, 5));
     p.setBorder(BorderFactory.createEmptyBorder(5, 5, 5, 5));
-    p.add(nb, BorderLayout.NORTH);
-    p.add(sb, BorderLayout.SOUTH);
-    p.add(wb, BorderLayout.WEST);
-    p.add(eb, BorderLayout.EAST);
+    p.add(new JButton("NORTH"), BorderLayout.NORTH);
+    p.add(new JButton("SOUTH"), BorderLayout.SOUTH);
+    p.add(new JButton("WEST"), BorderLayout.WEST);
+    p.add(eastButton, BorderLayout.EAST);
     p.add(field);
     add(p, BorderLayout.NORTH);
     add(new JScrollPane(log));
@@ -46,7 +43,7 @@ public final class MainPanel extends JPanel {
     // frame.addWindowListener(new WindowAdapter() {
     //   @Override public void windowOpened(WindowEvent e) {
     //     LOGGER.info(() -> "windowOpened");
-    //     field.requestFocus();
+    //     field.requestFocusInWindow();
     //   }
     // });
 
@@ -66,24 +63,23 @@ public final class MainPanel extends JPanel {
 
     // KeyboardFocusManager focusManager =
     //     KeyboardFocusManager.getCurrentKeyboardFocusManager();
-    // focusManager.addPropertyChangeListener(new PropertyChangeListener() {
-    //   @Override public void propertyChange(PropertyChangeEvent e) {
-    //     String prop = e.getPropertyName();
-    //     if ("activeWindow".equals(prop) && e.getNewValue() != null) {
-    //       LOGGER.info(() -> "activeWindow");
-    //       field.requestFocusInWindow();
-    //     }
+    // focusManager.addPropertyChangeListener("activeWindow", e -> {
+    //   if (e.getNewValue() != null) {
+    //     LOGGER.info(() -> "activeWindow");
+    //     field.requestFocusInWindow();
     //   }
     // });
 
+    // Run after the frame has been packed and shown by createAndShowGui()
     EventQueue.invokeLater(() -> {
       LOGGER.info(() -> "invokeLater");
       field.requestFocusInWindow();
-      LOGGER.info(() -> "getRootPane().setDefaultButton(eb)");
-      getRootPane().setDefaultButton(eb);
+      LOGGER.info(() -> "getRootPane().setDefaultButton(eastButton)");
+      getRootPane().setDefaultButton(eastButton);
     });
 
     LOGGER.info(() -> "this");
+    // The field is not displayable yet, so calling it here has no effect:
     // field.requestFocusInWindow();
   }
 
@@ -121,15 +117,20 @@ class TextAreaOutputStream extends OutputStream {
   }
 
   // // Java 10:
-  // @Override public void flush() {
-  //   textArea.append(buffer.toString(StandardCharsets.UTF_8));
-  //   buffer.reset();
-  // }
-
+  // String text = buffer.toString(StandardCharsets.UTF_8);
   @SuppressWarnings({"JdkObsolete", "PMD.UseStandardCharsets"})
   @Override public void flush() throws IOException {
-    textArea.append(buffer.toString("UTF-8"));
+    String text = buffer.toString("UTF-8");
     buffer.reset();
+    if (text.isEmpty()) {
+      return;
+    }
+    // Logger may be called from any thread, so update the JTextArea on the EDT
+    if (EventQueue.isDispatchThread()) {
+      textArea.append(text);
+    } else {
+      EventQueue.invokeLater(() -> textArea.append(text));
+    }
   }
 
   @Override public void write(int b) {
@@ -142,8 +143,8 @@ class TextAreaOutputStream extends OutputStream {
 }
 
 class TextAreaHandler extends StreamHandler {
-  protected TextAreaHandler(OutputStream os) {
-    super(os, new SimpleFormatter());
+  protected TextAreaHandler(OutputStream out) {
+    super(out, new SimpleFormatter());
   }
 
   @Override public String getEncoding() {
