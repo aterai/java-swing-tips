@@ -6,6 +6,7 @@ package example;
 
 import java.awt.*;
 import java.text.ParseException;
+import java.time.DateTimeException;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.time.chrono.ChronoLocalDateTime;
@@ -42,21 +43,23 @@ public final class MainPanel extends JPanel {
     cal.add(Calendar.DATE, 9);
     Date end = cal.getTime();
 
-    dateInfo(date, start, end);
+    appendLog(date, start, end);
 
     String dateFormat = "yyyy/MM/dd";
-    JSpinner spinner0 = new JSpinner(makeSpinnerDateModel(date, start, end));
+    JSpinner spinner0 = new JSpinner(createSpinnerDateModel(date, start, end));
     spinner0.setEditor(new JSpinner.DateEditor(spinner0, dateFormat));
 
-    LocalDateTime d = LocalDateTime.now(ZoneId.systemDefault());
+    // Truncate the time because JSpinner.DateEditor("yyyy/MM/dd") commits midnight,
+    // which would otherwise be earlier than the start value on the first day
+    LocalDateTime d = LocalDateTime.now(ZoneId.systemDefault()).truncatedTo(ChronoUnit.DAYS);
     // LocalDateTime s = d.minus(2, ChronoUnit.DAYS);
     LocalDateTime s = d.minusDays(2);
     // LocalDateTime e = d.plus(7, ChronoUnit.DAYS);
     LocalDateTime e = d.plusDays(7);
 
-    localDateInfo(d, s, e);
+    appendLog(d, s, e);
 
-    JSpinner spinner1 = new JSpinner(makeSpinnerDateModel(toDate(d), toDate(s), toDate(e)));
+    JSpinner spinner1 = new JSpinner(createSpinnerDateModel(toDate(d), toDate(s), toDate(e)));
     spinner1.setEditor(new JSpinner.DateEditor(spinner1, dateFormat));
 
     JSpinner spinner2 = new JSpinner(new SpinnerLocalDateTimeModel(d, s, e, ChronoUnit.DAYS));
@@ -73,30 +76,23 @@ public final class MainPanel extends JPanel {
     // ftf.setFormatterFactory(factory);
 
     JPanel p = new JPanel(new GridLayout(0, 1));
-    p.add(makeTitledPanel("SpinnerDateModel", spinner0));
-    p.add(makeTitledPanel("SpinnerDateModel / toInstant", spinner1));
-    p.add(makeTitledPanel("SpinnerLocalDateTimeModel", spinner2));
+    p.add(createTitledPanel("SpinnerDateModel", spinner0));
+    p.add(createTitledPanel("SpinnerDateModel / toInstant", spinner1));
+    p.add(createTitledPanel("SpinnerLocalDateTimeModel", spinner2));
     add(p, BorderLayout.NORTH);
     add(new JScrollPane(log));
     // setBorder(BorderFactory.createEmptyBorder(2, 2, 2, 2));
     setPreferredSize(new Dimension(320, 240));
   }
 
-  @SuppressWarnings("PMD.ReplaceJavaUtilDate")
-  private void dateInfo(Date date, Date start, Date end) {
-    log.append(date + "\n");
+  private void appendLog(Object value, Object start, Object end) {
+    log.append(value + "\n");
     log.append(start + "\n");
     log.append(end + "\n");
   }
 
-  private void localDateInfo(LocalDateTime d, LocalDateTime s, LocalDateTime e) {
-    log.append(d + "\n");
-    log.append(s + "\n");
-    log.append(e + "\n");
-  }
-
   @SuppressWarnings("PMD.ReplaceJavaUtilDate")
-  private static SpinnerDateModel makeSpinnerDateModel(Date date, Date start, Date end) {
+  private static SpinnerDateModel createSpinnerDateModel(Date date, Date start, Date end) {
     return new SpinnerDateModel(date, start, end, Calendar.DAY_OF_MONTH);
   }
 
@@ -104,7 +100,7 @@ public final class MainPanel extends JPanel {
     return Date.from(localDateTime.atZone(ZoneId.systemDefault()).toInstant());
   }
 
-  private static Component makeTitledPanel(String title, Component cmp) {
+  private static Component createTitledPanel(String title, Component cmp) {
     JPanel p = new JPanel(new GridBagLayout());
     p.setBorder(BorderFactory.createTitledBorder(title));
     GridBagConstraints c = new GridBagConstraints();
@@ -149,8 +145,8 @@ class SpinnerLocalDateTimeModel extends AbstractSpinnerModel {
       Comparable<ChronoLocalDateTime<?>> end,
       TemporalUnit temporalUnit) {
     super();
-    // if (Objects.nonNull(start) && start.compareTo(value) >= 0 ||
-    //     Objects.nonNull(end) && end.compareTo(value) <= 0) {
+    // if (Objects.nonNull(start) && start.compareTo(value) > 0 ||
+    //     Objects.nonNull(end) && end.compareTo(value) < 0) {
     //   throw new IllegalArgumentException("(start <= value <= end) is false");
     // }
     this.value = Optional.ofNullable(value)
@@ -161,10 +157,7 @@ class SpinnerLocalDateTimeModel extends AbstractSpinnerModel {
   }
 
   public void setStart(Comparable<ChronoLocalDateTime<?>> startDate) {
-    boolean b = Optional.ofNullable(startDate)
-        .map(s -> !Objects.equals(s, start))
-        .orElse(Objects.nonNull(start));
-    if (b) {
+    if (!Objects.equals(startDate, start)) {
       start = startDate;
       fireStateChanged();
     }
@@ -175,10 +168,7 @@ class SpinnerLocalDateTimeModel extends AbstractSpinnerModel {
   }
 
   public void setEnd(Comparable<ChronoLocalDateTime<?>> endDate) {
-    boolean b = Optional.ofNullable(endDate)
-        .map(e -> !Objects.equals(e, end))
-        .orElse(Objects.nonNull(end));
-    if (b) {
+    if (!Objects.equals(endDate, end)) {
       end = endDate;
       fireStateChanged();
     }
@@ -189,7 +179,7 @@ class SpinnerLocalDateTimeModel extends AbstractSpinnerModel {
   }
 
   public void setTemporalUnit(TemporalUnit unit) {
-    if (Objects.equals(unit, temporalUnit)) {
+    if (!Objects.equals(unit, temporalUnit)) {
       temporalUnit = unit;
       fireStateChanged();
     }
@@ -244,6 +234,7 @@ class LocalDateTimeEditor extends JSpinner.DefaultEditor {
   private final transient DateTimeFormatter dateTimeFormatter;
   private final SpinnerLocalDateTimeModel model;
 
+  @SuppressWarnings("PMD.ConstructorCallsOverridableMethod")
   protected LocalDateTimeEditor(JSpinner spinner, String dateFormatPattern) {
     super(spinner);
     if (!(spinner.getModel() instanceof SpinnerLocalDateTimeModel)) {
@@ -251,7 +242,7 @@ class LocalDateTimeEditor extends JSpinner.DefaultEditor {
     }
     dateTimeFormatter = DateTimeFormatter.ofPattern(dateFormatPattern);
     model = (SpinnerLocalDateTimeModel) spinner.getModel();
-    EventQueue.invokeLater(this::initFormattedTextField);
+    initFormattedTextField();
   }
 
   public SpinnerLocalDateTimeModel getModel() {
@@ -263,9 +254,9 @@ class LocalDateTimeEditor extends JSpinner.DefaultEditor {
     formatter.setValueClass(LocalDateTime.class);
     JFormattedTextField ftf = getTextField();
     try {
-      String maxString = formatter.valueToString(model.getStart());
-      String minString = formatter.valueToString(model.getEnd());
-      ftf.setColumns(Math.max(maxString.length(), minString.length()));
+      String minString = formatter.valueToString(model.getStart());
+      String maxString = formatter.valueToString(model.getEnd());
+      ftf.setColumns(Math.max(minString.length(), maxString.length()));
     } catch (ParseException ex) {
       // PENDING: hmuller
       UIManager.getLookAndFeel().provideErrorFeedback(ftf);
@@ -296,14 +287,8 @@ class LocalDateTimeEditor extends JSpinner.DefaultEditor {
       try {
         // LocalDateTime value = LocalDate.parse(text, dateTimeFormatter).atStartOfDay();
         TemporalAccessor ta = dateTimeFormatter.parse(text);
-        ChronoLocalDateTime<?> value = m.getLocalDateTime();
-        // @see https://tips4java.wordpress.com/2015/04/09/temporal-spinners/
-        for (ChronoField field : ChronoField.values()) {
-          if (field.isSupportedBy(value) && ta.isSupported(field)) {
-            value = field.adjustInto(value, ta.getLong(field));
-          }
-        }
-        if (checkMinMax(value, m)) {
+        ChronoLocalDateTime<?> value = adjustFields(m.getLocalDateTime(), ta);
+        if (isOutOfRange(value, m)) {
           throw new ParseException(text + " is out of range", 0);
         }
         return value;
@@ -311,10 +296,30 @@ class LocalDateTimeEditor extends JSpinner.DefaultEditor {
         String msg = ex.getMessage();
         int idx = ex.getErrorIndex();
         throw (ParseException) new ParseException(msg, idx).initCause(ex);
+      } catch (DateTimeException ex) {
+        // e.g. the pattern "MM/dd" and the text "02/29" in a non-leap year
+        throw (ParseException) new ParseException(ex.getMessage(), 0).initCause(ex);
       }
     }
 
-    private boolean checkMinMax(ChronoLocalDateTime<?> value, SpinnerLocalDateTimeModel m) {
+    // @see https://tips4java.wordpress.com/2015/04/09/temporal-spinners/
+    private ChronoLocalDateTime<?> adjustFields(
+        ChronoLocalDateTime<?> base, TemporalAccessor parsed) {
+      ChronoLocalDateTime<?> value = base;
+      // ChronoField is declared roughly from the smallest unit to the largest, so iterate
+      // in reverse to set the year and month before the day. Otherwise, setting the day
+      // to 31 while the current month is February throws a DateTimeException.
+      ChronoField[] fields = ChronoField.values();
+      for (int i = fields.length - 1; i >= 0; i--) {
+        ChronoField field = fields[i];
+        if (field.isSupportedBy(value) && parsed.isSupported(field)) {
+          value = field.adjustInto(value, parsed.getLong(field));
+        }
+      }
+      return value;
+    }
+
+    private boolean isOutOfRange(ChronoLocalDateTime<?> value, SpinnerLocalDateTimeModel m) {
       Comparable<ChronoLocalDateTime<?>> min = m.getStart();
       Comparable<ChronoLocalDateTime<?>> max = m.getEnd();
       boolean a = Objects.nonNull(min) && min.compareTo(value) > 0;
