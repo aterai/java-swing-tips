@@ -7,6 +7,8 @@ package example;
 import java.awt.*;
 import java.awt.event.ActionListener;
 import java.util.Collections;
+import java.util.List;
+import java.util.Optional;
 import java.util.logging.Logger;
 import javax.swing.*;
 import javax.swing.table.DefaultTableModel;
@@ -19,7 +21,7 @@ import javax.swing.table.TableModel;
 public final class MainPanel extends JPanel {
   private MainPanel() {
     super(new BorderLayout());
-    JTable table = new JTable(makeModel()) {
+    JTable table = new JTable(createModel()) {
       @Override public void updateUI() {
         super.updateUI();
         TableColumn column = getColumnModel().getColumn(1);
@@ -63,7 +65,7 @@ public final class MainPanel extends JPanel {
     setPreferredSize(new Dimension(320, 240));
   }
 
-  private static TableModel makeModel() {
+  private static TableModel createModel() {
     String[] columnNames = {"Integer", "Answer"};
     Object[][] data = {
         {1, Answer.A}, {2, Answer.B}, {3, Answer.C}, {4, Answer.C}, {5, Answer.A},
@@ -107,25 +109,26 @@ class RadioButtonsPanel extends JPanel {
   protected RadioButtonsPanel() {
     super();
     setLayout(new BoxLayout(this, BoxLayout.X_AXIS));
-    initButtons();
-  }
-
-  public String getSelectedActionCommand() {
-    return group.getSelection().getActionCommand();
-  }
-
-  private void initButtons() {
-    group.clearSelection();
-    Collections.list(group.getElements()).forEach(group::remove);
-    removeAll();
     for (Answer a : Answer.values()) {
-      JRadioButton b = makeButton(a.name());
+      JRadioButton b = createButton(a.name());
       add(b);
       group.add(b);
     }
   }
 
-  private static JRadioButton makeButton(String title) {
+  public List<AbstractButton> getButtons() {
+    return Collections.list(group.getElements());
+  }
+
+  // Returns null if no button is selected
+  public Answer getSelectedAnswer() {
+    return Optional.ofNullable(group.getSelection())
+        .map(ButtonModel::getActionCommand)
+        .map(Answer::valueOf)
+        .orElse(null);
+  }
+
+  private static JRadioButton createButton(String title) {
     JRadioButton b = new JRadioButton(title);
     b.setActionCommand(title);
     b.setFocusable(false);
@@ -134,29 +137,25 @@ class RadioButtonsPanel extends JPanel {
   }
 
   public void updateSelectedButton(Object v) {
+    // Prevent the selection of the previous cell from remaining
+    // when the value is not an Answer
+    group.clearSelection();
     if (v instanceof Answer) {
-      initButtons();
       String name = ((Answer) v).name();
-      for (Component c : getComponents()) {
-        if (c instanceof JRadioButton && isEquals((JRadioButton) c, name)) {
-          ((JRadioButton) c).setSelected(true);
-          break;
-        }
-      }
+      getButtons().stream()
+          .filter(b -> name.equals(b.getActionCommand()))
+          .findFirst()
+          .ifPresent(b -> b.setSelected(true));
     }
-  }
-
-  private static boolean isEquals(JRadioButton radioButton, String name) {
-    return name.equals(radioButton.getActionCommand());
   }
 
   // [EnumOrdinal]
   // You should almost never invoke the Enum.ordinal() method or depend
   // on the enum values by index.
   // public void updateSelectedButton(Object v) {
+  //   group.clearSelection();
   //   if (v instanceof Answer) {
-  //     initButtons();
-  //     ((JRadioButton) getComponent(((Answer) v).ordinal())).setSelected(true);
+  //     getButtons().get(((Answer) v).ordinal()).setSelected(true);
   //   }
   // }
 
@@ -167,44 +166,40 @@ class RadioButtonsPanel extends JPanel {
   @Override public final Component add(Component comp) {
     return super.add(comp);
   }
-
-  @Override public final void removeAll() {
-    super.removeAll();
-  }
 }
 
 // delegation pattern
 class RadioButtonsRenderer implements TableCellRenderer {
-  private final RadioButtonsPanel renderer = new RadioButtonsPanel();
+  private final RadioButtonsPanel panel = new RadioButtonsPanel();
 
   @Override public Component getTableCellRendererComponent(JTable table, Object value, boolean isSelected, boolean hasFocus, int row, int column) {
-    renderer.updateSelectedButton(value);
-    return renderer;
+    panel.updateSelectedButton(value);
+    return panel;
   }
 }
 
 class RadioButtonsEditor extends AbstractCellEditor implements TableCellEditor {
-  private final RadioButtonsPanel renderer = new RadioButtonsPanel();
-
-  protected RadioButtonsEditor() {
-    super();
-    ActionListener al = e -> fireEditingStopped();
-    for (Component c : renderer.getComponents()) {
-      ((JRadioButton) c).addActionListener(al);
-    }
-  }
+  private RadioButtonsPanel panel;
 
   @Override public Component getTableCellEditorComponent(JTable table, Object value, boolean isSelected, int row, int column) {
-    renderer.updateSelectedButton(value);
-    return renderer;
+    // Create a new panel for each edit, because WindowsLookAndFeel remembers
+    // the last painted state of each button and would play a fade animation
+    // from the state of the previously edited cell if the buttons were reused
+    panel = new RadioButtonsPanel();
+    ActionListener al = e -> fireEditingStopped();
+    panel.getButtons().forEach(b -> b.addActionListener(al));
+    panel.updateSelectedButton(value);
+    return panel;
   }
 
   @Override public Object getCellEditorValue() {
-    return Answer.valueOf(renderer.getSelectedActionCommand());
+    return panel.getSelectedAnswer();
   }
 }
 
 // // inheritance to extend a class
+// // Note: the editor reuses its buttons, so WindowsLookAndFeel may play
+// // a fade animation when another cell is edited
 // class RadioButtonsRenderer extends RadioButtonsPanel implements TableCellRenderer {
 //   @Override public void updateUI() {
 //     super.updateUI();
@@ -223,9 +218,7 @@ class RadioButtonsEditor extends AbstractCellEditor implements TableCellEditor {
 //   protected RadioButtonsEditor() {
 //     super();
 //     ActionListener al = e -> fireEditingStopped();
-//     for (AbstractButton b : buttons) {
-//       b.addActionListener(al);
-//     }
+//     getButtons().forEach(b -> b.addActionListener(al));
 //   }
 //
 //   @Override public Component getTableCellEditorComponent(JTable table, Object value, boolean isSelected, int row, int column) {
@@ -234,7 +227,7 @@ class RadioButtonsEditor extends AbstractCellEditor implements TableCellEditor {
 //   }
 //
 //   @Override public Object getCellEditorValue() {
-//     return Answer.valueOf(bg.getSelection().getActionCommand());
+//     return getSelectedAnswer();
 //   }
 //
 //   // Copied from AbstractCellEditor
