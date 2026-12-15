@@ -17,7 +17,7 @@ import javax.swing.*;
 // http://www.cs.bell-labs.com/cm/cs/pearls/sortanim.html
 // modified by aterai aterai@outlook.com
 @SuppressWarnings("PMD.TooManyMethods")
-public class SortingTask extends SwingWorker<String, Rectangle> {
+public class SortingTask extends SwingWorker<String, DotTrail> {
   public static final int DOT_SIZE = 4;
   private static final long DELAY = 5L;
   private final SortAlgorithm algorithm;
@@ -81,21 +81,19 @@ public class SortingTask extends SwingWorker<String, Rectangle> {
     if (isCancelled()) {
       throw new InterruptedException();
     }
-    // erase the dots at their old positions...
-    publishDirtyRegion(i);
-    publishDirtyRegion(j);
     Collections.swap(array, i, j);
-    // ...and draw them at their new positions
-    publishDirtyRegion(i);
-    publishDirtyRegion(j);
+    // The bounds of a trail cover the dot at both its old and new positions
+    publishTrail(i, j);
+    publishTrail(j, i);
     Thread.sleep(DELAY);
   }
 
-  private void publishDirtyRegion(int index) {
-    Rectangle r = getDotBounds(area, array.size(), index, array.get(index));
-    // Graphics#drawOval(x, y, w, h) covers (w + 1) x (h + 1) pixels
-    r.setSize(r.width + 1, r.height + 1);
-    publish(r);
+  private void publishTrail(int from, int to) {
+    int size = array.size();
+    double value = array.get(to);
+    Rectangle src = getDotBounds(area, size, from, value);
+    Rectangle dst = getDotBounds(area, size, to, value);
+    publish(new DotTrail(src, dst, SortingCanvas.getDotColor(value, 0d)));
   }
 
   // Sorting Algorithms
