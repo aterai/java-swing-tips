@@ -5,6 +5,7 @@
 package example;
 
 import java.awt.*;
+import java.awt.im.InputContext;
 import java.util.logging.Logger;
 import javax.swing.*;
 import javax.swing.text.Caret;
@@ -50,14 +51,26 @@ public final class MainPanel extends JPanel {
 }
 
 class InputContextCaret extends DefaultCaret {
-  private final Color caretFg = UIManager.getColor("TextArea.caretForeground");
+  private final Color caretForeground = UIManager.getColor("TextArea.caretForeground");
 
   @Override public void paint(Graphics g) {
     if (isVisible()) {
       JTextComponent c = getComponent();
-      boolean b = c.getInputContext().isCompositionEnabled();
-      c.setCaretColor(b ? Color.RED : caretFg);
+      boolean enabled = isCompositionEnabled(c.getInputContext());
+      c.setCaretColor(enabled ? Color.RED : caretForeground);
     }
     super.paint(g);
+  }
+
+  private static boolean isCompositionEnabled(InputContext context) {
+    boolean enabled;
+    try {
+      // The context is null while the component is not in a window
+      enabled = context != null && context.isCompositionEnabled();
+    } catch (UnsupportedOperationException ex) {
+      // No input method is available, or it cannot report its composition state
+      enabled = false;
+    }
+    return enabled;
   }
 }
