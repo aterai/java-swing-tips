@@ -6,6 +6,7 @@ package example;
 
 import java.awt.*;
 import java.awt.event.ActionEvent;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.logging.Logger;
 import javax.swing.*;
@@ -18,23 +19,13 @@ import javax.swing.table.TableModel;
 public final class MainPanel extends JPanel {
   private MainPanel() {
     super(new GridLayout(2, 1));
-    JTable table = new JTable(createModel()) {
-      @Override public void updateUI() {
-        super.updateUI();
-        setCellSelectionEnabled(true);
-        setAutoCreateRowSorter(true);
-        JTableHeader header = getTableHeader();
-        TableColumnModel cm = header.getColumnModel();
-        ColumnHeaderRenderer r = new ColumnHeaderRenderer();
-        for (int i = 0; i < cm.getColumnCount(); i++) {
-          cm.getColumn(i).setHeaderRenderer(r);
-        }
-        cm.getSelectionModel().addListSelectionListener(e -> header.repaint());
-      }
-    };
-    initMap(table, "ascendant", "ctrl UP", SortOrder.ASCENDING);
-    initMap(table, "descendant", "ctrl DOWN", SortOrder.DESCENDING);
-    initMap(table, "unsorted", "F9", SortOrder.UNSORTED);
+    JTable table = new JTable(createModel());
+    table.setCellSelectionEnabled(true);
+    table.setAutoCreateRowSorter(true);
+    initHeaderRenderer(table.getTableHeader());
+    addSortAction(table, "ascending", "ctrl UP", SortOrder.ASCENDING);
+    addSortAction(table, "descending", "ctrl DOWN", SortOrder.DESCENDING);
+    addSortAction(table, "unsorted", "F9", SortOrder.UNSORTED);
     add(new JScrollPane(table));
     add(new JScrollPane(new JTextArea(createHelp())));
     setPreferredSize(new Dimension(320, 240));
@@ -46,12 +37,12 @@ public final class MainPanel extends JPanel {
         "JTableHeader, selectColumnToLeft, LEFT(default)",
         "JTableHeader, selectColumnToRight, RIGHT(default)",
         "JTableHeader, focusTable, ESCAPE(default)",
-        "JTableHeader, ascendant, ctrl UP",
-        "JTableHeader, descendant, ctrl DOWN",
+        "JTableHeader, ascending, ctrl UP",
+        "JTableHeader, descending, ctrl DOWN",
         "JTableHeader, unsorted, F9",
-        "JTable, F8: focusHeader(default)",
-        "JTable, ascendant, ctrl UP",
-        "JTable, descendant, ctrl DOWN",
+        "JTable, focusHeader, F8(default)",
+        "JTable, ascending, ctrl UP",
+        "JTable, descending, ctrl DOWN",
         "JTable, unsorted, F9"
     );
   }
@@ -68,30 +59,38 @@ public final class MainPanel extends JPanel {
     };
   }
 
-  private static void initMap(JTable table, String key, String ks, SortOrder order) {
-    Action a = new AbstractAction() {
-      @Override public void actionPerformed(ActionEvent e) {
-        columnSort(e, order);
-      }
-    };
-    table.getActionMap().put(key, a);
-    InputMap im1 = table.getInputMap(WHEN_FOCUSED);
-    im1.put(KeyStroke.getKeyStroke(ks), key);
-    JTableHeader header = table.getTableHeader();
-    header.getActionMap().put(key, a);
-    InputMap im2 = header.getInputMap(WHEN_FOCUSED);
-    im2.put(KeyStroke.getKeyStroke(ks), key);
+  private static void initHeaderRenderer(JTableHeader header) {
+    TableColumnModel cm = header.getColumnModel();
+    // All columns share one renderer, so it always holds the last focused column
+    TableCellRenderer r = new ColumnHeaderRenderer();
+    for (int i = 0; i < cm.getColumnCount(); i++) {
+      cm.getColumn(i).setHeaderRenderer(r);
+    }
+    cm.getSelectionModel().addListSelectionListener(e -> header.repaint());
   }
 
-  private static void columnSort(ActionEvent e, SortOrder order) {
+  private static void addSortAction(JTable table, String key, String ks, SortOrder order) {
+    Action action = new AbstractAction() {
+      @Override public void actionPerformed(ActionEvent e) {
+        sortSelectedColumn(e, order);
+      }
+    };
+    KeyStroke keyStroke = KeyStroke.getKeyStroke(ks);
+    for (JComponent c : Arrays.asList(table, table.getTableHeader())) {
+      c.getActionMap().put(key, action);
+      c.getInputMap(WHEN_FOCUSED).put(keyStroke, key);
+    }
+  }
+
+  private static void sortSelectedColumn(ActionEvent e, SortOrder order) {
     Object o = e.getSource();
     if (o instanceof JTable) {
       JTable table = (JTable) o;
       JTableHeader header = table.getTableHeader();
       if (header != null) {
+        // Synchronize the selected column of the header with the table
         table.getActionMap().get("focusHeader").actionPerformed(e);
-        int col = table.getSelectedColumn();
-        sort(table, col, order);
+        sort(table, table.getSelectedColumn(), order);
         int id = ActionEvent.ACTION_PERFORMED;
         String cmd = "focusTable";
         ActionEvent ae = new ActionEvent(header, id, cmd);
@@ -99,16 +98,17 @@ public final class MainPanel extends JPanel {
       }
     } else if (o instanceof JTableHeader) {
       JTableHeader header = (JTableHeader) o;
-      JTable table = header.getTable();
-      int col = getSelectedColumnIndex(header);
-      sort(table, col, order);
+      sort(header.getTable(), getSelectedColumnIndex(header), order);
     }
   }
 
-  private static void sort(JTable table, int col, SortOrder order) {
+  private static void sort(JTable table, int viewColumn, SortOrder order) {
     RowSorter<? extends TableModel> sorter = table.getRowSorter();
-    if (sorter != null && col >= 0) {
-      RowSorter.SortKey sortKey = new RowSorter.SortKey(col, order);
+    if (sorter != null && viewColumn >= 0) {
+      // SortKey requires a model index, which differs from the view index
+      // after the columns have been reordered
+      int modelColumn = table.convertColumnIndexToModel(viewColumn);
+      RowSorter.SortKey sortKey = new RowSorter.SortKey(modelColumn, order);
       sorter.setSortKeys(Collections.singletonList(sortKey));
     }
   }
