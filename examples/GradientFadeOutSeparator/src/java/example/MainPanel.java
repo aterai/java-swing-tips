@@ -15,15 +15,15 @@ import javax.swing.plaf.basic.BasicSeparatorUI;
 public final class MainPanel extends JPanel {
   private MainPanel() {
     super(new BorderLayout());
-    add(makeVerticalBox(), BorderLayout.NORTH);
-    add(makeHorizontalBox(), BorderLayout.EAST);
+    add(createVerticalBox(), BorderLayout.NORTH);
+    add(createHorizontalBox(), BorderLayout.EAST);
     JMenuBar mb = new JMenuBar();
     mb.add(LookAndFeelUtils.createLookAndFeelMenu());
     EventQueue.invokeLater(() -> getRootPane().setJMenuBar(mb));
     setPreferredSize(new Dimension(320, 240));
   }
 
-  private static Box makeVerticalBox() {
+  private static Box createVerticalBox() {
     Box box = Box.createVerticalBox();
     box.setBorder(BorderFactory.createEmptyBorder(10, 10, 10, 10));
     box.add(Box.createVerticalStrut(10));
@@ -38,7 +38,7 @@ public final class MainPanel extends JPanel {
     return box;
   }
 
-  private static Box makeHorizontalBox() {
+  private static Box createHorizontalBox() {
     Box box = Box.createHorizontalBox();
     box.setBorder(BorderFactory.createEmptyBorder(10, 10, 10, 10));
     box.add(Box.createHorizontalStrut(10));
@@ -72,10 +72,6 @@ public final class MainPanel extends JPanel {
 }
 
 class GradientFadeOutSeparator extends JSeparator {
-  // protected GradientFadeOutSeparator() {
-  //   super(HORIZONTAL);
-  // }
-
   protected GradientFadeOutSeparator(int orientation) {
     super(orientation);
   }
@@ -87,9 +83,9 @@ class GradientFadeOutSeparator extends JSeparator {
 }
 
 class GradientSeparatorUI extends BasicSeparatorUI {
-  private Color backgroundColor;
-  private Color shadowColor;
-  private Color highlightColor;
+  private Color background;
+  private Color shadow;
+  private Color highlight;
 
   public static ComponentUI createUI(JComponent c) {
     return new GradientSeparatorUI();
@@ -97,12 +93,12 @@ class GradientSeparatorUI extends BasicSeparatorUI {
 
   private void updateColors(Component c) {
     Color bgc = c.getBackground();
-    Color c1 = UIManager.getColor("Panel.background");
-    backgroundColor = c1 instanceof ColorUIResource ? c1 : bgc;
-    Color c2 = UIManager.getColor("Separator.shadow");
-    shadowColor = c2 instanceof ColorUIResource ? c2 : bgc.darker();
-    Color c3 = UIManager.getColor("Separator.highlight");
-    highlightColor = c3 instanceof ColorUIResource ? c3 : bgc.brighter();
+    Color panelBg = UIManager.getColor("Panel.background");
+    background = panelBg instanceof ColorUIResource ? panelBg : bgc;
+    Color shadowColor = UIManager.getColor("Separator.shadow");
+    shadow = shadowColor instanceof ColorUIResource ? shadowColor : bgc.darker();
+    Color highlightColor = UIManager.getColor("Separator.highlight");
+    highlight = highlightColor instanceof ColorUIResource ? highlightColor : bgc.brighter();
   }
 
   @Override public void installUI(JComponent c) {
@@ -111,32 +107,45 @@ class GradientSeparatorUI extends BasicSeparatorUI {
   }
 
   @Override public void paint(Graphics g, JComponent c) {
-    if (c instanceof JSeparator) {
+    // Paint inside the border insets
+    Rectangle r = SwingUtilities.calculateInnerArea(c, null);
+    // RadialGradientPaint throws an IllegalArgumentException if the radius is not positive
+    if (c instanceof JSeparator && !r.isEmpty()) {
       Graphics2D g2 = (Graphics2D) g.create();
-      Rectangle r = SwingUtilities.calculateInnerArea(c, null);
-      float centerX = (float) r.getCenterX();
-      float centerY = (float) r.getCenterY();
-      Point2D center = new Point2D.Float(centerX, centerY);
-      float radius = Math.max(r.width, r.height);
-      float[] dist = {.1f, .6f};
-      Color[] colors1 = {shadowColor, backgroundColor};
-      // = {shadow, shadow, background, background}, {0f, .1f, .6f, 1f}
-      Paint p1 = new RadialGradientPaint(center, radius, dist, colors1);
-      Color[] colors2 = {highlightColor, backgroundColor};
-      Paint p2 = new RadialGradientPaint(center, radius, dist, colors2);
+      Paint shadowPaint = createFadeOutPaint(r, shadow);
+      Paint highlightPaint = createFadeOutPaint(r, highlight);
       if (((JSeparator) c).getOrientation() == SwingConstants.HORIZONTAL) {
-        g2.setPaint(p1);
-        g2.fillRect(0, 0, r.width, 1);
-        g2.setPaint(p2);
-        g2.fillRect(0, 1, r.width, 1);
+        g2.setPaint(shadowPaint);
+        g2.fillRect(r.x, r.y, r.width, 1);
+        g2.setPaint(highlightPaint);
+        g2.fillRect(r.x, r.y + 1, r.width, 1);
       } else {
-        g2.setPaint(p1);
-        g2.fillRect(0, 0, 1, r.height);
-        g2.setPaint(p2);
-        g2.fillRect(1, 0, 1, r.height);
+        g2.setPaint(shadowPaint);
+        g2.fillRect(r.x, r.y, 1, r.height);
+        g2.setPaint(highlightPaint);
+        g2.fillRect(r.x + 1, r.y, 1, r.height);
       }
       g2.dispose();
     }
+  }
+
+  private Paint createFadeOutPaint(Rectangle r, Color color) {
+    Point2D center = new Point2D.Double(r.getCenterX(), r.getCenterY());
+    // The radius is the full length of the line, so both ends are at the fraction 0.5
+    float radius = Math.max(r.width, r.height);
+    // Same as {0f, .1f, .6f, 1f} with {color, color, background, background}
+    float[] fractions = {.1f, .6f};
+    Color[] colors = {color, background};
+    return new RadialGradientPaint(center, radius, fractions, colors);
+  }
+
+  @Override public Dimension getPreferredSize(JComponent c) {
+    // BasicSeparatorUI ignores the border insets, so the line would be hidden by a Border
+    Dimension d = super.getPreferredSize(c);
+    Insets i = c.getInsets();
+    d.width += i.left + i.right;
+    d.height += i.top + i.bottom;
+    return d;
   }
 }
 
@@ -151,7 +160,7 @@ final class LookAndFeelUtils {
     JMenu menu = new JMenu("LookAndFeel");
     ButtonGroup buttonGroup = new ButtonGroup();
     for (UIManager.LookAndFeelInfo info : UIManager.getInstalledLookAndFeels()) {
-      AbstractButton b = makeButton(info);
+      AbstractButton b = createButton(info);
       initLookAndFeelAction(info, b);
       menu.add(b);
       buttonGroup.add(b);
@@ -159,7 +168,7 @@ final class LookAndFeelUtils {
     return menu;
   }
 
-  private static AbstractButton makeButton(UIManager.LookAndFeelInfo info) {
+  private static AbstractButton createButton(UIManager.LookAndFeelInfo info) {
     boolean selected = info.getClassName().equals(lookAndFeel);
     return new JRadioButtonMenuItem(info.getName(), selected);
   }
