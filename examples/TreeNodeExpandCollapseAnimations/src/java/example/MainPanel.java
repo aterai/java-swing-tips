@@ -5,10 +5,13 @@
 package example;
 
 import java.awt.*;
+import java.awt.event.ActionListener;
 import java.util.Collections;
 import java.util.Enumeration;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.logging.Logger;
 import java.util.stream.Collectors;
@@ -43,67 +46,19 @@ public final class MainPanel extends JPanel {
         .stream()
         .filter(DefaultMutableTreeNode.class::isInstance)
         .map(DefaultMutableTreeNode.class::cast)
-        .forEach(n -> n.setUserObject(makeUserObject(n, END_HEIGHT)));
+        .forEach(n -> n.setUserObject(createUserObject(n, END_HEIGHT)));
     tree.addTreeWillExpandListener(new AnimatedTreeWillExpandListener());
-    add(makeTitledPanel("Default", new JScrollPane(new JTree())));
-    add(makeTitledPanel("Expand/Collapse Animations", new JScrollPane(tree)));
+    add(createTitledPanel("Default", new JScrollPane(new JTree())));
+    add(createTitledPanel("Expand/Collapse Animations", new JScrollPane(tree)));
     setPreferredSize(new Dimension(320, 240));
   }
 
-  private static List<DefaultMutableTreeNode> getTreeNodes(DefaultMutableTreeNode parent) {
-    return Collections.list((Enumeration<?>) parent.children())
-        .stream()
-        .filter(DefaultMutableTreeNode.class::isInstance)
-        .map(DefaultMutableTreeNode.class::cast)
-        .collect(Collectors.toList());
-  }
-
-  private static Object makeUserObject(DefaultMutableTreeNode node, int height) {
+  private static Object createUserObject(DefaultMutableTreeNode node, int height) {
     String title = Objects.toString(node.getUserObject());
     return new SizeNode(title, height);
   }
 
-  private static void startExpand(TreeExpansionEvent e, List<? extends TreeNode> list) {
-    JTree tree = (JTree) e.getSource();
-    TreeModel model = tree.getModel();
-    AtomicInteger height = new AtomicInteger(START_HEIGHT);
-    new Timer(DELAY, ev -> {
-      int h = height.getAndIncrement();
-      if (h <= END_HEIGHT) {
-        updateNodeHeight(list, model, h);
-      } else {
-        ((Timer) ev.getSource()).stop();
-      }
-    }).start();
-  }
-
-  private static void startCollapse(TreeExpansionEvent e, List<? extends TreeNode> list) {
-    JTree tree = (JTree) e.getSource();
-    TreePath path = e.getPath();
-    TreeModel model = tree.getModel();
-    AtomicInteger height = new AtomicInteger(END_HEIGHT);
-    new Timer(DELAY, ev -> {
-      int h = height.getAndDecrement();
-      if (h >= START_HEIGHT) {
-        updateNodeHeight(list, model, h);
-      } else {
-        ((Timer) ev.getSource()).stop();
-        tree.collapsePath(path);
-      }
-    }).start();
-  }
-
-  private static void updateNodeHeight(List<? extends TreeNode> l, TreeModel m, int h) {
-    l.stream()
-        .filter(DefaultMutableTreeNode.class::isInstance)
-        .map(DefaultMutableTreeNode.class::cast)
-        .forEach(n -> {
-          Object uo = makeUserObject(n, h);
-          m.valueForPathChanged(new TreePath(n.getPath()), uo);
-        });
-  }
-
-  private static Component makeTitledPanel(String title, Component c) {
+  private static Component createTitledPanel(String title, Component c) {
     JPanel p = new JPanel(new BorderLayout());
     p.setBorder(BorderFactory.createTitledBorder(title));
     p.add(c);
@@ -132,32 +87,90 @@ public final class MainPanel extends JPanel {
   }
 
   private static final class AnimatedTreeWillExpandListener implements TreeWillExpandListener {
+    // Running animations, keyed by the path of the parent node
+    private final Map<TreePath, Timer> timers = new ConcurrentHashMap<>();
+
     @Override public void treeWillExpand(TreeExpansionEvent e) {
-      Object o = e.getPath().getLastPathComponent();
-      if (o instanceof DefaultMutableTreeNode) {
-        DefaultMutableTreeNode parent = (DefaultMutableTreeNode) o;
-        List<DefaultMutableTreeNode> list = getTreeNodes(parent);
-        parent.setUserObject(makeUserObject(parent, END_HEIGHT));
-        list.forEach(n -> n.setUserObject(makeUserObject(n, START_HEIGHT)));
-        startExpand(e, list);
-      }
+      TreePath path = e.getPath();
+      stopAnimation(path);
+      List<DefaultMutableTreeNode> children = getChildNodes(path);
+      // The children are not visible yet, so there is no need to notify the TreeModel
+      children.forEach(n -> n.setUserObject(createUserObject(n, START_HEIGHT)));
+      startExpandAnimation((JTree) e.getSource(), path, children);
     }
 
     @Override public void treeWillCollapse(TreeExpansionEvent e) throws ExpandVetoException {
-      Object c = e.getPath().getLastPathComponent();
-      if (c instanceof DefaultMutableTreeNode) {
-        List<DefaultMutableTreeNode> list = getTreeNodes((DefaultMutableTreeNode) c);
-        boolean b = list
-            .stream()
-            .anyMatch(n -> {
-              Object uo = n.getUserObject();
-              return uo instanceof SizeNode && ((SizeNode) uo).getHeight() == END_HEIGHT;
-            });
-        if (b) {
-          startCollapse(e, list);
-          throw new ExpandVetoException(e);
-        }
+      TreePath path = e.getPath();
+      // If an animation is still running, cancel it and collapse the node immediately
+      boolean animating = stopAnimation(path);
+      List<DefaultMutableTreeNode> children = getChildNodes(path);
+      if (!animating && children.stream().anyMatch(AnimatedTreeWillExpandListener::isFullHeight)) {
+        startCollapseAnimation((JTree) e.getSource(), path, children);
+        throw new ExpandVetoException(e);
       }
+    }
+
+    private void startExpandAnimation(
+        JTree tree, TreePath path, List<DefaultMutableTreeNode> children) {
+      AtomicInteger height = new AtomicInteger(START_HEIGHT);
+      startAnimation(path, e -> {
+        int h = height.incrementAndGet();
+        updateNodeHeight(tree.getModel(), children, h);
+        if (h >= END_HEIGHT) {
+          stopAnimation(path);
+        }
+      });
+    }
+
+    private void startCollapseAnimation(
+        JTree tree, TreePath path, List<DefaultMutableTreeNode> children) {
+      AtomicInteger height = new AtomicInteger(END_HEIGHT);
+      startAnimation(path, e -> {
+        int h = height.decrementAndGet();
+        updateNodeHeight(tree.getModel(), children, h);
+        if (h <= START_HEIGHT) {
+          stopAnimation(path);
+          // The children are no longer full height, so this collapse is not vetoed
+          tree.collapsePath(path);
+        }
+      });
+    }
+
+    private void startAnimation(TreePath path, ActionListener listener) {
+      Timer timer = new Timer(DELAY, listener);
+      timers.put(path, timer);
+      timer.start();
+    }
+
+    private boolean stopAnimation(TreePath path) {
+      Timer timer = timers.remove(path);
+      boolean running = timer != null;
+      if (running) {
+        timer.stop();
+      }
+      return running;
+    }
+
+    private static List<DefaultMutableTreeNode> getChildNodes(TreePath path) {
+      TreeNode parent = (TreeNode) path.getLastPathComponent();
+      return Collections.list((Enumeration<?>) parent.children())
+          .stream()
+          .filter(DefaultMutableTreeNode.class::isInstance)
+          .map(DefaultMutableTreeNode.class::cast)
+          .collect(Collectors.toList());
+    }
+
+    private static boolean isFullHeight(DefaultMutableTreeNode node) {
+      Object uo = node.getUserObject();
+      return uo instanceof SizeNode && ((SizeNode) uo).getHeight() == END_HEIGHT;
+    }
+
+    private static void updateNodeHeight(
+        TreeModel model, List<DefaultMutableTreeNode> nodes, int height) {
+      nodes.forEach(n -> {
+        Object uo = createUserObject(n, height);
+        model.valueForPathChanged(new TreePath(n.getPath()), uo);
+      });
     }
   }
 }
@@ -171,16 +184,9 @@ class HeightTreeCellRenderer extends DefaultTreeCellRenderer {
     if (c instanceof JLabel && uo instanceof SizeNode) {
       JLabel l = (JLabel) c;
       SizeNode n = (SizeNode) uo;
-      l.setPreferredSize(null); // reset prev preferred size
-      l.setText(n.getLabel()); // recalculate preferred size
-      // Font font = l.getFont();
-      // FontRenderContext frc = l.getFontMetrics(font).getFontRenderContext();
-      // Rectangle2D r = font.getStringBounds(n.label, frc);
-      // int iconWidth = 20 + 2;
-      // int w = iconWidth + (int) r.getWidth();
-      // int h = n.height;
-      // System.out.println(w + " : " + l.getPreferredSize().width);
-      // l.setPreferredSize(new Dimension(w, h));
+      // The renderer is shared by all nodes, so clear the size set for the previous node
+      l.setPreferredSize(null);
+      l.setText(n.getLabel());
       Dimension d = l.getPreferredSize();
       d.height = n.getHeight();
       l.setPreferredSize(d);
