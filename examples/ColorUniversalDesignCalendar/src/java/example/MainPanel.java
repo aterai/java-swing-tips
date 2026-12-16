@@ -144,11 +144,13 @@ class CalendarTable extends JTable {
 }
 
 class CalendarTableRenderer implements TableCellRenderer {
+  private static final Color TODAY_BGC = new Color(0xDC_FF_DC);
+  private static final Color SUNDAY_BGC = new Color(0xFF_DC_DC);
+  private static final Color SATURDAY_BGC = new Color(0xDC_DC_FF);
   private final JPanel renderer = new JPanel(new FlowLayout(FlowLayout.LEADING, 1, 1));
   private final EnclosedLabel label = new EnclosedLabel();
   // private final JLabel holiday = new EnclosedLabel();
   private final LocalDate realDate = LocalDate.now(ZoneId.systemDefault());
-  private LocalDate currentDate;
 
   @Override public Component getTableCellRendererComponent(JTable table, Object value, boolean selected, boolean focused, int row, int column) {
     renderer.setOpaque(true);
@@ -156,9 +158,9 @@ class CalendarTableRenderer implements TableCellRenderer {
     renderer.add(label);
     label.setOpaque(false);
     if (value instanceof LocalDate && table instanceof CalendarTable) {
-      currentDate = ((CalendarTable) table).getCurrentLocalDate();
       LocalDate d = (LocalDate) value;
-      updateEnclosedLabel(table, label, d);
+      YearMonth currentMonth = YearMonth.from(((CalendarTable) table).getCurrentLocalDate());
+      updateEnclosedLabel(table, d, YearMonth.from(d).equals(currentMonth), selected);
       // if (isJapaneseNationalHoliday(d)) {
       //   holiday.setText(CIRCLED_IDEOGRAPH_CONGRATULATION);
       //   holiday.setForeground(Color.WHITE);
@@ -168,7 +170,7 @@ class CalendarTableRenderer implements TableCellRenderer {
       if (selected) {
         renderer.setBackground(table.getSelectionBackground());
       } else if (d.isEqual(realDate)) {
-        renderer.setBackground(new Color(0xDC_FF_DC));
+        renderer.setBackground(TODAY_BGC);
       } else {
         renderer.setBackground(getDayOfWeekColor(table, d.getDayOfWeek()));
       }
@@ -176,44 +178,53 @@ class CalendarTableRenderer implements TableCellRenderer {
     return renderer;
   }
 
-  private void updateEnclosedLabel(JTable table, EnclosedLabel lbl, LocalDate d) {
+  private void updateEnclosedLabel(JTable table, LocalDate d, boolean inMonth, boolean selected) {
     String txt = Integer.toString(d.getDayOfMonth());
-    lbl.setText("<html><b>" + txt);
     // label.setText(getDayOfWeekText(d));
-    boolean isThisMonth = YearMonth.from(d).equals(YearMonth.from(currentDate));
-    if (isThisMonth && (d.getDayOfWeek() == DayOfWeek.SUNDAY || isJapaneseNationalHoliday(d))) {
-      lbl.setEnclosedShape(EnclosedShape.ROUNDED_RECTANGLE);
-      lbl.setForeground(table.getBackground());
-      lbl.setBackground(table.getForeground());
-    } else if (isThisMonth && d.getDayOfWeek() == DayOfWeek.SATURDAY) {
-      lbl.setEnclosedShape(EnclosedShape.ELLIPSE);
-      lbl.setForeground(table.getBackground().darker());
-      lbl.setBackground(table.getForeground().brighter());
-    } else if (isThisMonth) {
-      lbl.setEnclosedShape(EnclosedShape.NONE);
-      lbl.setForeground(table.getForeground());
-      lbl.setBackground(table.getBackground());
+    label.setText(inMonth ? "<html><b>" + txt : txt);
+    EnclosedShape shape = inMonth ? getEnclosedShape(d) : EnclosedShape.NONE;
+    label.setEnclosedShape(shape);
+    // The label background is only used to fill the enclosed shape
+    if (shape == EnclosedShape.ROUNDED_RECTANGLE) {
+      label.setForeground(table.getBackground());
+      label.setBackground(table.getForeground());
+    } else if (shape == EnclosedShape.ELLIPSE) {
+      label.setForeground(table.getBackground().darker());
+      label.setBackground(table.getForeground().brighter());
+    } else if (selected) {
+      label.setForeground(table.getSelectionForeground());
     } else {
-      lbl.setEnclosedShape(EnclosedShape.NONE);
-      lbl.setForeground(Color.GRAY);
-      lbl.setBackground(table.getForeground());
-      lbl.setText(txt);
+      label.setForeground(inMonth ? table.getForeground() : Color.GRAY);
     }
   }
 
-  private Color getDayOfWeekColor(JTable table, DayOfWeek dow) {
-    int code;
-    if (dow == DayOfWeek.SUNDAY) {
-      code = 0xFF_DC_DC;
+  private static EnclosedShape getEnclosedShape(LocalDate d) {
+    DayOfWeek dow = d.getDayOfWeek();
+    EnclosedShape shape;
+    if (dow == DayOfWeek.SUNDAY || isJapaneseNationalHoliday(d)) {
+      shape = EnclosedShape.ROUNDED_RECTANGLE;
     } else if (dow == DayOfWeek.SATURDAY) {
-      code = 0xDC_DC_FF;
+      shape = EnclosedShape.ELLIPSE;
     } else {
-      code = table.getBackground().getRGB();
+      shape = EnclosedShape.NONE;
     }
-    return new Color(code);
+    return shape;
   }
 
-  public boolean isJapaneseNationalHoliday(LocalDate d) {
+  private static Color getDayOfWeekColor(JTable table, DayOfWeek dow) {
+    Color color;
+    if (dow == DayOfWeek.SUNDAY) {
+      color = SUNDAY_BGC;
+    } else if (dow == DayOfWeek.SATURDAY) {
+      color = SATURDAY_BGC;
+    } else {
+      color = table.getBackground();
+    }
+    return color;
+  }
+
+  // Only the Japanese national holidays in July 2020 are supported
+  private static boolean isJapaneseNationalHoliday(LocalDate d) {
     return LocalDate.of(2020, 7, 23).equals(d)
         || LocalDate.of(2020, 7, 24).equals(d);
   }
@@ -257,7 +268,7 @@ class EnclosedLabel extends JLabel {
   }
 
   protected void setEnclosedShape(EnclosedShape shape) {
-    this.enclosedShape = shape;
+    enclosedShape = shape;
   }
 
   protected Shape getShape() {
@@ -280,8 +291,8 @@ class CalendarViewTableModel extends DefaultTableModel {
   protected CalendarViewTableModel(LocalDate date) {
     super();
     LocalDate firstDayOfMonth = YearMonth.from(date).atDay(1);
-    int v = firstDayOfMonth.get(weekFields.dayOfWeek()) - 1;
-    startDate = firstDayOfMonth.minusDays(v);
+    int offset = firstDayOfMonth.get(weekFields.dayOfWeek()) - 1;
+    startDate = firstDayOfMonth.minusDays(offset);
   }
 
   @Override public Class<?> getColumnClass(int column) {
