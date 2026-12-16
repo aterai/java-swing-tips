@@ -15,8 +15,8 @@ public final class MainPanel extends JPanel {
   private MainPanel() {
     super(new BorderLayout());
     JMenuBar menuBar = new JMenuBar();
-    menuBar.add(makeMenu("JMenu 1"));
-    JMenu menu2 = makeMenu("JMenu 2");
+    menuBar.add(createMenu("JMenu 1"));
+    JMenu menu2 = createMenu("JMenu 2");
     menu2.addMenuListener(new InsideMenuListener());
     menuBar.add(menu2);
     JToolBar toolBar = new JToolBar() {
@@ -36,7 +36,7 @@ public final class MainPanel extends JPanel {
     setPreferredSize(new Dimension(320, 240));
   }
 
-  private static JMenu makeMenu(String title) {
+  private static JMenu createMenu(String title) {
     JMenu menu = new JMenu(title);
     menu.add("1");
     menu.add("22");
@@ -70,19 +70,23 @@ public final class MainPanel extends JPanel {
 }
 
 class InsideMenuListener implements MenuListener {
-  private boolean isFloating(Component c) {
+  private static boolean isFloating(Component c) {
     Container p = SwingUtilities.getAncestorOfClass(JToolBar.class, c);
-    return p instanceof JToolBar && ((BasicToolBarUI) ((JToolBar) p).getUI()).isFloating();
+    // The ToolBarUI is not always a BasicToolBarUI, so check it before casting
+    return p instanceof JToolBar
+        && ((JToolBar) p).getUI() instanceof BasicToolBarUI
+        && ((BasicToolBarUI) ((JToolBar) p).getUI()).isFloating();
   }
 
   @Override public void menuSelected(MenuEvent e) {
     JMenu menu = (JMenu) e.getSource();
     if (menu.isTopLevelMenu() && !isFloating(menu)) {
-      Dimension d = menu.getPreferredSize();
-      Component cp = menu.getRootPane().getContentPane();
-      Point pt = SwingUtilities.convertPoint(menu.getParent(), menu.getLocation(), cp);
-      pt.y += d.height * 2;
-      if (!cp.getBounds().contains(pt)) {
+      Container cp = menu.getRootPane().getContentPane();
+      // A point one menu height below the bottom of the JMenu, in content pane coordinates
+      Point pt = SwingUtilities.convertPoint(menu, 0, menu.getHeight() * 2, cp);
+      // Use Component#contains(Point) instead of getBounds().contains(...) because
+      // the bounds are in the parent (JLayeredPane) coordinate system
+      if (!cp.contains(pt)) {
         EventQueue.invokeLater(() -> {
           JPopupMenu popup = menu.getPopupMenu();
           Rectangle bounds = popup.getBounds();
