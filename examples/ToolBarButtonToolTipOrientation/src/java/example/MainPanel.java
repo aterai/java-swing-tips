@@ -14,9 +14,10 @@ import java.awt.geom.Path2D;
 import java.awt.geom.RoundRectangle2D;
 import java.util.Arrays;
 import java.util.List;
-import java.util.Optional;
+import java.util.Objects;
 import java.util.logging.Logger;
 import javax.swing.*;
+import javax.swing.plaf.ToolBarUI;
 import javax.swing.plaf.basic.BasicToolBarUI;
 
 public final class MainPanel extends JPanel {
@@ -33,14 +34,14 @@ public final class MainPanel extends JPanel {
       toolBar.setComponentOrientation(orientation);
       toolBar.revalidate();
     });
-    makeList().forEach(i -> toolBar.add(createToolBarButton(i)));
+    createList().forEach(i -> toolBar.add(createToolBarButton(i)));
     toolBar.add(check);
     add(toolBar, BorderLayout.NORTH);
     add(new JScrollPane(new JTree()));
     setPreferredSize(new Dimension(320, 240));
   }
 
-  private Component createToolBarButton(ColorItem item) {
+  private static Component createToolBarButton(ColorItem item) {
     JButton button = new ToolBarButton(item);
     button.setOpaque(false);
     button.setToolTipText(item.getTitle());
@@ -48,7 +49,7 @@ public final class MainPanel extends JPanel {
     return button;
   }
 
-  private static List<ColorItem> makeList() {
+  private static List<ColorItem> createList() {
     return Arrays.asList(
         new ColorItem("red", new ColorIcon(Color.RED)),
         new ColorItem("green", new ColorIcon(Color.GREEN)),
@@ -84,16 +85,31 @@ public final class MainPanel extends JPanel {
 }
 
 class ToolBarButton extends JButton {
-  private transient JToolTip tip;
+  private transient BalloonToolTip tip;
 
   protected ToolBarButton(ColorItem item) {
     super(item.getIcon());
   }
 
   @Override public Point getToolTipLocation(MouseEvent e) {
-    return Optional.ofNullable(getToolTipText())
-        .map(txt -> getToolBarTipLocation(this, createToolTip(), txt))
-        .orElse(null);
+    String txt = getToolTipText(e);
+    Container bar = SwingUtilities.getAncestorOfClass(JToolBar.class, this);
+    Point pt = null;
+    if (txt != null && bar instanceof JToolBar) {
+      String placement = getToolBarPlacement((JToolBar) bar);
+      // ToolTipManager calls this before createToolTip() and setTipText(...),
+      // so set the text here to get the size of the balloon for this button.
+      tip.setTipText(txt);
+      tip.setTailPlacement(placement);
+      Dimension tipSize = tip.getPreferredSize();
+      pt = getTipLocation(getSize(), tipSize, placement);
+      if (!getComponentOrientation().isLeftToRight()) {
+        // ToolTipManager shifts the tip to the left by its width
+        // when the orientation of this button is right-to-left.
+        pt.x += tipSize.width;
+      }
+    }
+    return pt;
   }
 
   @Override public JToolTip createToolTip() {
@@ -102,157 +118,166 @@ class ToolBarButton extends JButton {
 
   @Override public void updateUI() {
     super.updateUI();
-    BalloonToolTip toolTip = new BalloonToolTip();
-    JLabel label = new JLabel(" ", CENTER);
-    LookAndFeel.installColorsAndFont(
-        label, "ToolTip.background", "ToolTip.foreground", "ToolTip.font");
-    toolTip.add(label);
-    toolTip.setComponent(this);
-    // EventQueue.invokeLater(() -> {
-    //   Container bar = SwingUtilities.getAncestorOfClass(JToolBar.class, this);
-    //   String constraint = calculateConstraint(bar.getParent(), bar);
-    //   toolTip.updateBalloonShape(constraint);
-    // });
-    tip = toolTip;
+    // The cached tip is not a child of this button, so recreate it for the new LookAndFeel
+    tip = new BalloonToolTip();
+    tip.setComponent(this);
   }
 
-  private static Point getToolBarTipLocation(Component comp, JToolTip tip, String txt) {
-    tip.setTipText(txt);
-    Component c = tip.getComponent(0);
-    if (c instanceof JLabel) {
-      ((JLabel) c).setText(txt);
-    }
-    Container bar = SwingUtilities.getAncestorOfClass(JToolBar.class, comp);
-    String constraint = calculateConstraint(bar.getParent(), bar);
-    if (tip instanceof BalloonToolTip) {
-      ((BalloonToolTip) tip).updateBalloonShape(constraint);
-    }
-    Dimension btnSize = comp.getPreferredSize();
-    Dimension tipSize = tip.getPreferredSize();
-    return getToolTipPoint(btnSize, tipSize, constraint);
-  }
-
-  private static String calculateConstraint(Container source, Component toolBar) {
-    String constraint = null;
-    JToolBar bar = (JToolBar) toolBar;
-    if (((BasicToolBarUI) bar.getUI()).isFloating()) {
+  private static String getToolBarPlacement(JToolBar bar) {
+    String placement = BorderLayout.NORTH;
+    if (isFloating(bar)) {
       if (bar.getOrientation() == VERTICAL) {
         boolean leftToRight = bar.getComponentOrientation().isLeftToRight();
-        constraint = leftToRight ? BorderLayout.WEST : BorderLayout.EAST;
+        placement = leftToRight ? BorderLayout.WEST : BorderLayout.EAST;
       }
     } else {
-      LayoutManager lm = source.getLayout();
+      LayoutManager lm = bar.getParent().getLayout();
       if (lm instanceof BorderLayout) {
-        constraint = (String) ((BorderLayout) lm).getConstraints(toolBar);
+        Object constraints = ((BorderLayout) lm).getConstraints(bar);
+        placement = Objects.toString(constraints, BorderLayout.NORTH);
       }
     }
-    return constraint == null ? BorderLayout.NORTH : constraint;
+    return placement;
   }
 
-  private static Point getToolTipPoint(Dimension btnSz, Dimension tipSz, String constraint) {
+  private static boolean isFloating(JToolBar bar) {
+    ToolBarUI ui = bar.getUI();
+    return ui instanceof BasicToolBarUI && ((BasicToolBarUI) ui).isFloating();
+  }
+
+  // Place the tip of the tail at the center of the button edge facing the content.
+  private static Point getTipLocation(Dimension btnSize, Dimension tipSize, String placement) {
     double dx;
     double dy;
-    switch (constraint) {
+    switch (placement) {
       case BorderLayout.WEST:
-        dx = btnSz.getWidth();
-        dy = (btnSz.getHeight() - tipSz.getHeight()) / 2d;
+        dx = btnSize.getWidth();
+        dy = (btnSize.getHeight() - tipSize.getHeight()) / 2d;
         break;
       case BorderLayout.EAST:
-        dx = -tipSz.getWidth();
-        dy = (btnSz.getHeight() - tipSz.getHeight()) / 2d;
+        dx = -tipSize.getWidth();
+        dy = (btnSize.getHeight() - tipSize.getHeight()) / 2d;
         break;
       case BorderLayout.SOUTH:
-        dx = (btnSz.getWidth() - tipSz.getWidth()) / 2d;
-        dy = -tipSz.getHeight();
+        dx = (btnSize.getWidth() - tipSize.getWidth()) / 2d;
+        dy = -tipSize.getHeight();
         break;
       default: // case BorderLayout.NORTH:
-        dx = (btnSz.getWidth() - tipSz.getWidth()) / 2d;
-        dy = btnSz.getHeight();
+        dx = (btnSize.getWidth() - tipSize.getWidth()) / 2d;
+        dy = btnSize.getHeight();
     }
-    return new Point((int) (dx + .5), (int) (dy + .5));
+    return new Point((int) Math.round(dx), (int) Math.round(dy));
   }
 }
 
 class BalloonToolTip extends JToolTip {
-  private static final int SIZE = 4;
+  private static final int TAIL_SIZE = 4;
   private static final double ARC = 4d;
+  private JLabel label;
   private transient HierarchyListener listener;
-  private transient Shape shape;
+  private String tailPlacement = BorderLayout.NORTH;
 
   @Override public void updateUI() {
     removeHierarchyListener(listener);
     super.updateUI();
-    setLayout(new BorderLayout());
+    if (label == null) {
+      // The text is painted by the JLabel instead of the ToolTipUI so that
+      // the LookAndFeel (e.g. NimbusLookAndFeel) does not paint its own background
+      label = new JLabel("", SwingConstants.CENTER);
+      label.setBorder(BorderFactory.createEmptyBorder(2, 5, 2, 5));
+      setLayout(new BorderLayout());
+      add(label);
+    }
+    LookAndFeel.installColorsAndFont(
+        label, "ToolTip.background", "ToolTip.foreground", "ToolTip.font");
     listener = e -> {
       Component c = e.getComponent();
       if ((e.getChangeFlags() & HierarchyEvent.SHOWING_CHANGED) != 0 && c.isShowing()) {
-        Optional.ofNullable(SwingUtilities.getWindowAncestor(c))
-            .filter(BalloonToolTip::isHeavyWeight)
-            .ifPresent(w -> w.setBackground(new Color(0x0, true)));
+        Window w = SwingUtilities.getWindowAncestor(c);
+        if (isTranslucencyCapablePopup(w)) {
+          // Popup$HeavyWeightWindow: make the area outside the balloon transparent
+          w.setBackground(new Color(0x0, true));
+        }
       }
     };
     addHierarchyListener(listener);
     setOpaque(false);
-    setBorder(BorderFactory.createEmptyBorder(SIZE, SIZE, SIZE, SIZE));
+    // Leave room for the tail on every side
+    setBorder(BorderFactory.createEmptyBorder(TAIL_SIZE, TAIL_SIZE, TAIL_SIZE, TAIL_SIZE));
+  }
+
+  private static boolean isTranslucencyCapablePopup(Window w) {
+    GraphicsConfiguration gc = w == null ? null : w.getGraphicsConfiguration();
+    return gc != null && gc.isTranslucencyCapable() && w.getType() == Window.Type.POPUP;
+  }
+
+  @Override public void setTipText(String tipText) {
+    super.setTipText(tipText);
+    label.setText(tipText);
+  }
+
+  /**
+   * Sets the side of the balloon on which the tail is drawn.
+   *
+   * @param placement one of {@code BorderLayout.NORTH}, {@code WEST},
+   *                  {@code SOUTH} or {@code EAST}
+   */
+  public void setTailPlacement(String placement) {
+    if (!tailPlacement.equals(placement)) {
+      tailPlacement = placement;
+      repaint();
+    }
   }
 
   @Override public Dimension getPreferredSize() {
-    Dimension d = super.getPreferredSize();
-    d.width += SIZE;
-    d.height += SIZE;
-    return d;
+    return getLayout().preferredLayoutSize(this);
   }
 
   @Override protected void paintComponent(Graphics g) {
     Graphics2D g2 = (Graphics2D) g.create();
-    g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-    g2.setColor(getBackground());
-    g2.fill(shape);
+    g2.setRenderingHint(
+        RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+    Shape balloon = createBalloonShape();
+    g2.setPaint(getBackground());
+    g2.fill(balloon);
     g2.setPaint(getForeground());
-    g2.draw(shape);
+    g2.draw(balloon);
     g2.dispose();
-    // super.paintComponent(g);
   }
 
-  private static boolean isHeavyWeight(Window w) {
-    boolean isHeavyWeight = w.getType() == Window.Type.POPUP;
-    GraphicsConfiguration gc = w.getGraphicsConfiguration();
-    return gc != null && gc.isTranslucencyCapable() && isHeavyWeight;
-  }
-
-  public void updateBalloonShape(String placement) {
+  private Shape createBalloonShape() {
     Insets i = getInsets();
-    Dimension d = getPreferredSize();
-    Path2D tail = new Path2D.Double();
-    double w = d.getWidth() - i.left - i.right - 1d;
-    double h = d.getHeight() - i.top - i.bottom - 1d;
+    // -1: keep the 1px outline inside the component bounds
+    double w = getWidth() - i.left - i.right - 1d;
+    double h = getHeight() - i.top - i.bottom - 1d;
     double cx = w / 2d;
     double cy = h / 2d;
-    switch (placement) {
+    Path2D tail = new Path2D.Double();
+    switch (tailPlacement) {
       case BorderLayout.WEST:
-        tail.moveTo(0, cy - SIZE);
-        tail.lineTo(-SIZE, cy);
-        tail.lineTo(0, cy + SIZE);
+        tail.moveTo(0, cy - TAIL_SIZE);
+        tail.lineTo(-TAIL_SIZE, cy);
+        tail.lineTo(0, cy + TAIL_SIZE);
         break;
       case BorderLayout.EAST:
-        tail.moveTo(w, cy - SIZE);
-        tail.lineTo(w + SIZE, cy);
-        tail.lineTo(w, cy + SIZE);
+        tail.moveTo(w, cy - TAIL_SIZE);
+        tail.lineTo(w + TAIL_SIZE, cy);
+        tail.lineTo(w, cy + TAIL_SIZE);
         break;
       case BorderLayout.SOUTH:
-        tail.moveTo(cx - SIZE, h);
-        tail.lineTo(cx, h + SIZE);
-        tail.lineTo(cx + SIZE, h);
+        tail.moveTo(cx - TAIL_SIZE, h);
+        tail.lineTo(cx, h + TAIL_SIZE);
+        tail.lineTo(cx + TAIL_SIZE, h);
         break;
       default: // case BorderLayout.NORTH:
-        tail.moveTo(cx - SIZE, 0);
-        tail.lineTo(cx, -SIZE);
-        tail.lineTo(cx + SIZE, 0);
+        tail.moveTo(cx - TAIL_SIZE, 0);
+        tail.lineTo(cx, -TAIL_SIZE);
+        tail.lineTo(cx + TAIL_SIZE, 0);
     }
     Area area = new Area(new RoundRectangle2D.Double(0, 0, w, h, ARC, ARC));
     area.add(new Area(tail));
     AffineTransform at = AffineTransform.getTranslateInstance(i.left, i.top);
-    shape = at.createTransformedShape(area);
+    return at.createTransformedShape(area);
   }
 }
 
