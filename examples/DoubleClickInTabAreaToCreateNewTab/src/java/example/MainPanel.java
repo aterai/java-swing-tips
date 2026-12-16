@@ -20,9 +20,9 @@ public final class MainPanel extends JPanel {
     Action addAction = new AbstractAction() {
       @Override public void actionPerformed(ActionEvent e) {
         JTabbedPane tabs = (JTabbedPane) e.getSource();
-        int cnt = tabs.getTabCount();
-        tabs.addTab("Untitled-" + cnt, new JScrollPane(new JTextArea()));
-        tabs.setSelectedIndex(cnt);
+        int count = tabs.getTabCount();
+        tabs.addTab("Untitled-" + count, new JScrollPane(new JTextArea()));
+        tabs.setSelectedIndex(count);
       }
     };
     InputMap im = tabbedPane.getInputMap(WHEN_ANCESTOR_OF_FOCUSED_COMPONENT);
@@ -36,7 +36,11 @@ public final class MainPanel extends JPanel {
     Action removeAction = new AbstractAction() {
       @Override public void actionPerformed(ActionEvent e) {
         JTabbedPane tabs = (JTabbedPane) e.getSource();
-        tabs.remove(tabs.getSelectedIndex());
+        int idx = tabs.getSelectedIndex();
+        // The selected index is -1 when all tabs have already been closed
+        if (idx >= 0) {
+          tabs.removeTabAt(idx);
+        }
       }
     };
     removeAction.putValue(Action.ACTION_COMMAND_KEY, removeKey);
@@ -49,14 +53,12 @@ public final class MainPanel extends JPanel {
       @Override public void mouseClicked(MouseEvent e) {
         boolean leftButton = SwingUtilities.isLeftMouseButton(e);
         boolean doubleClick = e.getClickCount() >= 2;
-        JTabbedPane tabs = (JTabbedPane) e.getComponent();
-        int idx = tabs.indexAtLocation(e.getX(), e.getY());
-        Rectangle r = getTabAreaBounds(tabs);
-        if (leftButton && doubleClick && idx < 0 && r.contains(e.getPoint())) {
-          Optional.ofNullable(tabs.getActionMap().get(addKey)).ifPresent(a -> {
-            ActionEvent ae = new ActionEvent(tabs, ActionEvent.ACTION_PERFORMED, addKey);
-            a.actionPerformed(ae);
-          });
+        if (leftButton && doubleClick) {
+          JTabbedPane tabs = (JTabbedPane) e.getComponent();
+          boolean onTab = tabs.indexAtLocation(e.getX(), e.getY()) >= 0;
+          if (!onTab && getTabAreaBounds(tabs).contains(e.getPoint())) {
+            performTabAction(tabs, addKey);
+          }
         }
       }
     });
@@ -64,22 +66,44 @@ public final class MainPanel extends JPanel {
     setPreferredSize(new Dimension(320, 240));
   }
 
+  /* default */ static void performTabAction(JTabbedPane tabs, String key) {
+    Optional.ofNullable(tabs.getActionMap().get(key)).ifPresent(a -> {
+      ActionEvent ae = new ActionEvent(tabs, ActionEvent.ACTION_PERFORMED, key);
+      a.actionPerformed(ae);
+    });
+  }
+
   private static Rectangle getTabAreaBounds(JTabbedPane tabbedPane) {
     Rectangle r = SwingUtilities.calculateInnerArea(tabbedPane, null);
-    Rectangle cr = Optional.ofNullable(tabbedPane.getSelectedComponent())
-        .map(Component::getBounds)
-        .orElseGet(Rectangle::new);
-    int tp = tabbedPane.getTabPlacement();
-    Insets i1 = UIManager.getInsets("TabbedPane.tabAreaInsets");
-    Insets i2 = UIManager.getInsets("TabbedPane.contentBorderInsets");
-    if (tp == SwingConstants.TOP || tp == SwingConstants.BOTTOM) {
-      r.height -= cr.height + i1.top + i1.bottom + i2.top + i2.bottom;
-      r.y += tp == SwingConstants.TOP ? i1.top : cr.y + cr.height + i1.bottom + i2.bottom;
-    } else {
-      r.width -= cr.width + i1.top + i1.bottom + i2.left + i2.right;
-      r.x += tp == SwingConstants.LEFT ? i1.top : cr.x + cr.width + i1.bottom + i2.right;
+    Component content = tabbedPane.getSelectedComponent();
+    // If there are no tabs, the entire area is treated as the tab area
+    if (content != null) {
+      Rectangle cr = content.getBounds();
+      // tabAreaInsets is defined for the TOP placement and is rotated by the UI,
+      // so its top is always the outer edge and its bottom the content side
+      Insets tabInsets = getUiInsets("TabbedPane.tabAreaInsets");
+      Insets contentInsets = getUiInsets("TabbedPane.contentBorderInsets");
+      int tabMargin = tabInsets.top + tabInsets.bottom;
+      int placement = tabbedPane.getTabPlacement();
+      if (placement == SwingConstants.TOP || placement == SwingConstants.BOTTOM) {
+        r.height -= cr.height + tabMargin + contentInsets.top + contentInsets.bottom;
+        r.y = placement == SwingConstants.TOP
+            ? r.y + tabInsets.top
+            : cr.y + cr.height + contentInsets.bottom + tabInsets.bottom;
+      } else {
+        r.width -= cr.width + tabMargin + contentInsets.left + contentInsets.right;
+        r.x = placement == SwingConstants.LEFT
+            ? r.x + tabInsets.top
+            : cr.x + cr.width + contentInsets.right + tabInsets.bottom;
+      }
     }
     return r;
+  }
+
+  // Synth-based LookAndFeels such as Nimbus may not define these insets
+  private static Insets getUiInsets(String key) {
+    return Optional.ofNullable(UIManager.getInsets(key))
+        .orElseGet(() -> new Insets(0, 0, 0, 0));
   }
 
   public static void main(String[] args) {
@@ -113,25 +137,11 @@ final class TabbedPanePopupMenu extends JPopupMenu {
     super();
     JMenuItem addTab = add("New tab");
     addTab.setActionCommand("AddTab");
-    addTab.addActionListener(e -> {
-      JTabbedPane tabs = (JTabbedPane) getInvoker();
-      String key = e.getActionCommand();
-      Optional.ofNullable(tabs.getActionMap().get(key)).ifPresent(a -> {
-        ActionEvent ae = new ActionEvent(tabs, ActionEvent.ACTION_PERFORMED, key);
-        a.actionPerformed(ae);
-      });
-    });
+    addTab.addActionListener(this::performTabAction);
     addSeparator();
     removeTab = add("Close");
     removeTab.setActionCommand("RemoveTab");
-    removeTab.addActionListener(e -> {
-      JTabbedPane tabs = (JTabbedPane) getInvoker();
-      String key = e.getActionCommand();
-      Optional.ofNullable(tabs.getActionMap().get(key)).ifPresent(a -> {
-        ActionEvent ae = new ActionEvent(tabs, ActionEvent.ACTION_PERFORMED, key);
-        a.actionPerformed(ae);
-      });
-    });
+    removeTab.addActionListener(this::performTabAction);
     addSeparator();
     closeAll = add("Close all");
     closeAll.addActionListener(e -> {
@@ -141,12 +151,16 @@ final class TabbedPanePopupMenu extends JPopupMenu {
     closeAllButActive = add("Close all but active");
     closeAllButActive.addActionListener(e -> {
       JTabbedPane tabs = (JTabbedPane) getInvoker();
-      int tabIdx = tabs.getSelectedIndex();
-      String title = tabs.getTitleAt(tabIdx);
-      Component cmp = tabs.getComponentAt(tabIdx);
+      int idx = tabs.getSelectedIndex();
+      String title = tabs.getTitleAt(idx);
+      Component content = tabs.getComponentAt(idx);
       tabs.removeAll();
-      tabs.addTab(title, cmp);
+      tabs.addTab(title, content);
     });
+  }
+
+  private void performTabAction(ActionEvent e) {
+    MainPanel.performTabAction((JTabbedPane) getInvoker(), e.getActionCommand());
   }
 
   @Override public void show(Component c, int x, int y) {
