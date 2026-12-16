@@ -28,10 +28,10 @@ public final class MainPanel extends JPanel {
     tabs.addTab("HeaderRenderer", new JScrollPane(table1));
     tabs.addTab("JLayer", new JLayer<>(new JScrollPane(table2), new SortingLayerUI()));
     add(tabs);
-    List<JTable> l = Arrays.asList(table1, table2);
-    JButton btn = new JButton("clear SortKeys");
-    btn.addActionListener(e -> l.forEach(t -> t.getRowSorter().setSortKeys(null)));
-    add(btn, BorderLayout.SOUTH);
+    List<JTable> tables = Arrays.asList(table1, table2);
+    JButton button = new JButton("clear SortKeys");
+    button.addActionListener(e -> tables.forEach(t -> t.getRowSorter().setSortKeys(null)));
+    add(button, BorderLayout.SOUTH);
     JMenuBar mb = new JMenuBar();
     mb.add(LookAndFeelUtils.createLookAndFeelMenu());
     EventQueue.invokeLater(() -> getRootPane().setJMenuBar(mb));
@@ -94,14 +94,15 @@ public final class MainPanel extends JPanel {
 }
 
 class ColumnHeaderRenderer implements TableCellRenderer {
-  private static final Color SORTING_BGC = new Color(0xA4_CF_EF);
+  private static final Color SORTING_COLOR = new Color(0xA4_CF_EF);
 
   @Override public Component getTableCellRendererComponent(JTable table, Object value, boolean isSelected, boolean hasFocus, int row, int column) {
-    TableCellRenderer r = table.getTableHeader().getDefaultRenderer();
-    boolean b = isSortingColumn(table, column) || isSelected;
-    Component c = r.getTableCellRendererComponent(table, value, b, hasFocus, row, column);
-    if (b) {
-      c.setBackground(SORTING_BGC);
+    TableCellRenderer renderer = table.getTableHeader().getDefaultRenderer();
+    boolean highlighted = isSortingColumn(table, column) || isSelected;
+    Component c = renderer.getTableCellRendererComponent(
+        table, value, highlighted, hasFocus, row, column);
+    if (highlighted) {
+      c.setBackground(SORTING_COLOR);
     }
     return c;
   }
@@ -117,6 +118,8 @@ class ColumnHeaderRenderer implements TableCellRenderer {
 }
 
 class SortingLayerUI extends LayerUI<JScrollPane> {
+  private static final Color UNDERLINE_COLOR = new Color(0x64_FE_AE_FF, true);
+
   @Override public void installUI(JComponent c) {
     super.installUI(c);
     if (c instanceof JLayer) {
@@ -141,7 +144,7 @@ class SortingLayerUI extends LayerUI<JScrollPane> {
           .orElseGet(Rectangle::new);
       if (!r.isEmpty()) {
         Graphics2D g2 = (Graphics2D) g.create();
-        g2.setPaint(new Color(0x64_FE_AE_FF, true));
+        g2.setPaint(UNDERLINE_COLOR);
         g2.fill(r);
         g2.dispose();
       }
@@ -186,11 +189,16 @@ class SortingLayerUI extends LayerUI<JScrollPane> {
     Rectangle rect = new Rectangle();
     int sortingViewColumn = getSortingViewColumnIndex(table);
     if (sortingViewColumn >= 0) {
+      JTableHeader header = table.getTableHeader();
       Rectangle r = getSortingRect(table, sortingViewColumn);
       int h = r.height / 6;
       r.y += r.height - h;
       r.height = h;
-      rect.setRect(SwingUtilities.convertRectangle(table.getTableHeader(), r, layer));
+      // Clip to the visible area of the header so that the underline is not painted
+      // outside the column header viewport when the table is scrolled horizontally
+      // or the sorting column is dragged out of the header
+      Rectangle visible = r.intersection(header.getVisibleRect());
+      rect.setBounds(SwingUtilities.convertRectangle(header, visible, layer));
     }
     return rect;
   }
