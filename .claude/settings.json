@@ -1,0 +1,17 @@
+{
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Write|Edit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"$CLAUDE_PROJECT_DIR/.claude/hooks/java-check.sh\"",
+            "timeout": 300,
+            "statusMessage": "ant compile/pmd/checkstyle..."
+          }
+        ]
+      }
+    ]
+  }
+}

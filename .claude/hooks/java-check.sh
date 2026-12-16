@@ -1,9 +1,19 @@
 #!/bin/sh
 # PostToolUse hook: compile + static analysis for edited Java files.
 # Runs: ant clean compile pmd checkstyle -Dbasedir=examples/<FOLDER>
+#
+# Requirements: sh, jq and ant on PATH.
+# If any of them is missing (e.g. a cloud sandbox), the hook does nothing.
+# The pmd and checkstyle targets in build.xml run only when the PMD_HOME and
+# CHECKSTYLE_HOME environment variables point to the tool directories;
+# otherwise ant skips them and only compiles.
+
+for cmd in jq ant; do
+  command -v "$cmd" >/dev/null 2>&1 || exit 0
+done
 
 input=$(cat)
-file=$(printf '%s' "$input" | jq -r '.tool_input.file_path // .tool_response.filePath // empty')
+file=$(printf '%s' "$input" | jq -r '.tool_input.file_path // .tool_response.filePath // empty' | tr -d '\r')
 
 case "$file" in
   *.java) ;;

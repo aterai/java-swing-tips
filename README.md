@@ -85,3 +85,10 @@ Others
 [1]: https://steps.dodgson.org/bn/2007/07/06/
 [2]: https://sscce.org/
 [3]: https://stackoverflow.com/help/mcve
+
+## AI coding agents
+
+- [AGENTS.md](AGENTS.md): instructions for AI coding agents (Japanese, with an English summary).
+- `.claude/`: shared [Claude Code](https://code.claude.com/docs) settings.
+    - A `PostToolUse` hook runs `ant clean compile pmd checkstyle` for the edited example. It needs `sh`, `jq` and `ant` on `PATH`, and does nothing if any of them is missing. PMD and Checkstyle run only when `PMD_HOME` and `CHECKSTYLE_HOME` are set.
+    - `/refactor-example <Name>` skill: debug and refactor one example and sync its `index.wiki`.

@@ -4,6 +4,8 @@ description: examples/<Name> のサンプルをデバッグ・リファクタリ
 argument-hint: <ExampleName>
 ---
 
+> **English summary:** Debug and refactor `examples/<Name>`: fix bugs or simplify the algorithm without changing behavior, check naming, run `ant clean compile pmd checkstyle "-Dbasedir=examples/<Name>"` until PMD and Checkstyle report zero warnings (or suppress them where a fix is inappropriate), copy the changed code into the `#code{{...}}` blocks of `index.wiki`, update the Japanese description, add or check the English `#en{{...}}` translations, then report the changes. Do not commit unless asked.
+
 # examples/$ARGUMENTS のデバッグ、リファクタリング
 
 対象ディレクトリ: `examples/$ARGUMENTS`(引数が空、または該当ディレクトリが存在しない場合は作業せずにサンプル名を確認する)
