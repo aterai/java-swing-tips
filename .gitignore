@@ -1,0 +1,26 @@
+# Ignore Gradle project-specific cache directory
+.gradle
+
+# Ignore Gradle build output directory
+build
+
+# Ant build output of each example
+examples/*/target/
+
+*.log
+*.jar
+*~
+
+checkstyle-result.xml
+report_pmd.xml
+
+# Gradle wrapper jar must be committed
+!gradle/wrapper/gradle-wrapper.jar
+# Third-party libraries used by some examples
+!examples/*/lib/*.jar
+
+# Claude Code: AGENTS.md is the shared instruction file.
+# A CLAUDE.md or CLAUDE.local.md stops Claude Code from reading AGENTS.md.
+CLAUDE.md
+CLAUDE.local.md
+.claude/settings.local.json
