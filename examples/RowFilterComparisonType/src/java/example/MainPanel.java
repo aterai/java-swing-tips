@@ -8,7 +8,6 @@ import java.awt.*;
 import java.awt.event.ItemEvent;
 import java.util.Random;
 import java.util.logging.Logger;
-import java.util.stream.IntStream;
 import javax.swing.*;
 import javax.swing.RowFilter.ComparisonType;
 import javax.swing.table.DefaultTableModel;
@@ -16,13 +15,13 @@ import javax.swing.table.TableModel;
 import javax.swing.table.TableRowSorter;
 
 public final class MainPanel extends JPanel {
-  private final SpinnerNumberModel model = new SpinnerNumberModel(10, 0, 100, 5);
+  private final SpinnerNumberModel numberModel = new SpinnerNumberModel(10, 0, 100, 5);
 
   private MainPanel() {
     super(new BorderLayout());
-    TableModel m = makeModel();
-    JTable table = new JTable(m);
-    TableRowSorter<? extends TableModel> sorter = new TableRowSorter<>(m);
+    TableModel model = createModel();
+    JTable table = new JTable(model);
+    TableRowSorter<? extends TableModel> sorter = new TableRowSorter<>(model);
     table.setRowSorter(sorter);
 
     JComboBox<ComparisonType> combo = new JComboBox<>(ComparisonType.values());
@@ -40,13 +39,11 @@ public final class MainPanel extends JPanel {
     });
     combo.addItemListener(e -> {
       if (e.getStateChange() == ItemEvent.SELECTED) {
-        Object o = e.getItem();
-        if (o instanceof ComparisonType && check.isSelected()) {
-          setFilter(sorter, (ComparisonType) o);
-        }
+        // The combo box is enabled only while the filter check box is selected
+        setFilter(sorter, getComparisonType(combo));
       }
     });
-    model.addChangeListener(e -> {
+    numberModel.addChangeListener(e -> {
       if (check.isSelected()) {
         setFilter(sorter, getComparisonType(combo));
       }
@@ -54,7 +51,7 @@ public final class MainPanel extends JPanel {
 
     JPanel p = new JPanel();
     p.add(check);
-    p.add(new JSpinner(model));
+    p.add(new JSpinner(numberModel));
     p.add(combo);
     add(p, BorderLayout.NORTH);
     add(new JScrollPane(table));
@@ -62,8 +59,9 @@ public final class MainPanel extends JPanel {
   }
 
   private void setFilter(TableRowSorter<?> sorter, ComparisonType type) {
-    int num = model.getNumber().intValue();
+    Number num = numberModel.getNumber();
     sorter.setRowFilter(RowFilter.numberFilter(type, num));
+    // To include rows equal to the specified number:
     // if (type == ComparisonType.AFTER || type == ComparisonType.BEFORE) {
     //   RowFilter<TableModel, Integer> f1 = RowFilter.numberFilter(type, num);
     //   ComparisonType eq = ComparisonType.EQUAL;
@@ -74,12 +72,11 @@ public final class MainPanel extends JPanel {
     // }
   }
 
-  private static ComparisonType getComparisonType(JComboBox<ComparisonType> c) {
-    return c.getItemAt(c.getSelectedIndex());
+  private static ComparisonType getComparisonType(JComboBox<ComparisonType> combo) {
+    return combo.getItemAt(combo.getSelectedIndex());
   }
 
-  private static TableModel makeModel() {
-    Random rnd = new Random();
+  private static TableModel createModel() {
     int min = 0;
     int max = 100;
     String[] columnNames = {String.format("Integer(%d..%d)", min, max)};
@@ -88,8 +85,7 @@ public final class MainPanel extends JPanel {
         return Integer.class;
       }
     };
-    IntStream.range(0, 50)
-        .map(i -> min + rnd.nextInt(max - min + 1))
+    new Random().ints(50, min, max + 1)
         .mapToObj(i -> new Object[] {i})
         .forEach(model::addRow);
     return model;
