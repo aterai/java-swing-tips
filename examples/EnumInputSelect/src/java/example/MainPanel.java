@@ -16,24 +16,19 @@ public final class MainPanel extends JPanel {
     super(new BorderLayout());
     JTabbedPane tabbedPane = new JTabbedPane();
     tabbedPane.setTabLayoutPolicy(JTabbedPane.SCROLL_TAB_LAYOUT);
-    tabbedPane.addTab("JRadioButtonMenuItem", makeTest1());
-    tabbedPane.addTab("JRadioButton", makeTest2());
-    tabbedPane.addTab("JComboBox", makeTest3());
-    tabbedPane.addTab("JSpinner", makeTest4());
+    tabbedPane.addTab("JRadioButtonMenuItem", createRadioMenuPanel());
+    tabbedPane.addTab("JRadioButton", createRadioButtonPanel());
+    tabbedPane.addTab("JComboBox", createComboBoxPanel());
+    tabbedPane.addTab("JSpinner", createSpinnerPanel());
     add(tabbedPane);
     setPreferredSize(new Dimension(320, 240));
   }
 
-  private static Component makeTest1() {
-    JTabbedPane tabs = makeTabbedPane();
+  private static Component createRadioMenuPanel() {
+    JTabbedPane tabs = createTabbedPane();
     JMenu menu = new JMenu("JMenu");
     ButtonGroup bg = new ButtonGroup();
-    ItemListener handler = e -> {
-      if (e.getStateChange() == ItemEvent.SELECTED) {
-        String name = bg.getSelection().getActionCommand();
-        tabs.setTabPlacement(TabPlacement.valueOf(name).getPlacement());
-      }
-    };
+    ItemListener handler = createItemListener(tabs, bg);
     Arrays.asList(TabPlacement.values()).forEach(tp -> {
       String name = tp.name();
       boolean selected = tp == TabPlacement.TOP;
@@ -45,19 +40,13 @@ public final class MainPanel extends JPanel {
     });
     JMenuBar mb = new JMenuBar();
     mb.add(menu);
-    // EventQueue.invokeLater(() -> getRootPane().setJMenuBar(mb));
-    return makePanel(tabs, mb);
+    return createPanel(tabs, mb);
   }
 
-  private static Component makeTest2() {
-    JTabbedPane tabs = makeTabbedPane();
+  private static Component createRadioButtonPanel() {
+    JTabbedPane tabs = createTabbedPane();
     ButtonGroup bg = new ButtonGroup();
-    ItemListener handler = e -> {
-      if (e.getStateChange() == ItemEvent.SELECTED) {
-        String name = bg.getSelection().getActionCommand();
-        tabs.setTabPlacement(TabPlacement.valueOf(name).getPlacement());
-      }
-    };
+    ItemListener handler = createItemListener(tabs, bg);
     Box box = Box.createHorizontalBox();
     Arrays.asList(TabPlacement.values()).forEach(tp -> {
       String name = tp.name();
@@ -68,11 +57,21 @@ public final class MainPanel extends JPanel {
       box.add(radio);
       bg.add(radio);
     });
-    return makePanel(tabs, box);
+    return createPanel(tabs, box);
   }
 
-  private static Component makeTest3() {
-    JTabbedPane tabs = makeTabbedPane();
+  private static ItemListener createItemListener(JTabbedPane tabs, ButtonGroup bg) {
+    return e -> {
+      // The ButtonGroup selection is already updated when the SELECTED event is fired
+      if (e.getStateChange() == ItemEvent.SELECTED) {
+        String name = bg.getSelection().getActionCommand();
+        tabs.setTabPlacement(TabPlacement.valueOf(name).getPlacement());
+      }
+    };
+  }
+
+  private static Component createComboBoxPanel() {
+    JTabbedPane tabs = createTabbedPane();
     JComboBox<TabPlacement> combo = new JComboBox<>(TabPlacement.values());
     combo.addItemListener(e -> {
       Object o = e.getItem();
@@ -84,13 +83,14 @@ public final class MainPanel extends JPanel {
         // tabs.setTabPlacement(combo.getItemAt(idx).getPlacement());
       }
     });
-    return makePanel(tabs, combo);
+    return createPanel(tabs, combo);
   }
 
-  private static Component makeTest4() {
-    JTabbedPane tabs = makeTabbedPane();
+  private static Component createSpinnerPanel() {
+    JTabbedPane tabs = createTabbedPane();
     SpinnerListModel model = new SpinnerListModel(TabPlacement.values());
     JSpinner spinner = new JSpinner(model) {
+      // Swap next and previous so that the up arrow selects the preceding constant
       @Override public Object getNextValue() {
         return super.getPreviousValue();
       }
@@ -106,10 +106,10 @@ public final class MainPanel extends JPanel {
         tabs.setTabPlacement(((TabPlacement) o).getPlacement());
       }
     });
-    return makePanel(tabs, spinner);
+    return createPanel(tabs, spinner);
   }
 
-  private static JTabbedPane makeTabbedPane() {
+  private static JTabbedPane createTabbedPane() {
     JTabbedPane tabs = new JTabbedPane(SwingConstants.TOP, JTabbedPane.SCROLL_TAB_LAYOUT);
     tabs.addTab("JTree", new JScrollPane(new JTree()));
     tabs.addTab("JTable", new JScrollPane(new JTable(5, 5)));
@@ -119,11 +119,9 @@ public final class MainPanel extends JPanel {
     return tabs;
   }
 
-  private static Component makePanel(Component tabs, Component c) {
+  private static Component createPanel(Component tabs, Component selector) {
     JPanel p = new JPanel(new BorderLayout());
-    if (c != null) {
-      p.add(c, BorderLayout.NORTH);
-    }
+    p.add(selector, BorderLayout.NORTH);
     p.add(tabs);
     return p;
   }
