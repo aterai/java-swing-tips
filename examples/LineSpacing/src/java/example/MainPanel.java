@@ -8,6 +8,7 @@ import java.awt.*;
 import java.util.logging.Logger;
 import javax.swing.*;
 import javax.swing.text.AbstractDocument;
+import javax.swing.text.AttributeSet;
 import javax.swing.text.BadLocationException;
 import javax.swing.text.Element;
 import javax.swing.text.MutableAttributeSet;
@@ -21,19 +22,21 @@ import javax.swing.text.ViewFactory;
 public final class MainPanel extends JPanel {
   private MainPanel() {
     super(new BorderLayout());
-    MutableAttributeSet attr = new SimpleAttributeSet();
-    StyleConstants.setForeground(attr, Color.RED);
-    StyleConstants.setFontSize(attr, 32);
+    MutableAttributeSet charAttr = new SimpleAttributeSet();
+    StyleConstants.setForeground(charAttr, Color.RED);
+    StyleConstants.setFontSize(charAttr, 32);
 
-    MutableAttributeSet a = new SimpleAttributeSet();
-    StyleConstants.setLineSpacing(a, .5f);
-    // StyleConstants.setSpaceAbove(a, 5f);
-    // StyleConstants.setSpaceBelow(a, 5f);
-    // StyleConstants.setLeftIndent(a, 5f);
-    // StyleConstants.setRightIndent(a, 5f);
+    // The line spacing is a factor of the row height, so larger fonts get wider gaps
+    MutableAttributeSet paragraphAttr = new SimpleAttributeSet();
+    StyleConstants.setLineSpacing(paragraphAttr, .5f);
+    // StyleConstants.setSpaceAbove(paragraphAttr, 5f);
+    // StyleConstants.setSpaceBelow(paragraphAttr, 5f);
+    // StyleConstants.setLeftIndent(paragraphAttr, 5f);
+    // StyleConstants.setRightIndent(paragraphAttr, 5f);
     JTextPane editor1 = new JTextPane();
-    editor1.setParagraphAttributes(a, false);
-    setSampleText(editor1, attr);
+    // Paragraphs inserted later inherit the attributes of the initial empty paragraph
+    editor1.setParagraphAttributes(paragraphAttr, false);
+    setSampleText(editor1, charAttr);
 
     // StyleSheet styleSheet = new StyleSheet();
     // styleSheet.addRule("body {font-size: 24pt; line-height: 2.0}"); // XXX
@@ -44,7 +47,7 @@ public final class MainPanel extends JPanel {
 
     JTextPane editor2 = new JTextPane();
     editor2.setEditorKit(new BottomInsetEditorKit());
-    setSampleText(editor2, attr);
+    setSampleText(editor2, charAttr);
 
     JSplitPane sp = new JSplitPane(JSplitPane.VERTICAL_SPLIT);
     sp.setTopComponent(new JScrollPane(editor1));
@@ -54,7 +57,7 @@ public final class MainPanel extends JPanel {
     setPreferredSize(new Dimension(320, 240));
   }
 
-  private static void setSampleText(JTextPane textPane, MutableAttributeSet attr) {
+  private static void setSampleText(JTextPane textPane, AttributeSet attr) {
     textPane.setText("12341234\n1234 567890 5555 66666 77777\n88 999999 ");
     try {
       StyledDocument doc = textPane.getStyledDocument();
@@ -108,6 +111,7 @@ class BottomInsetParagraphView extends ParagraphView {
     super(element);
   }
 
+  // This inset is added once per paragraph, not between its wrapped rows
   @Override protected short getBottomInset() {
     return 5;
   }
