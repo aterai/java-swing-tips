@@ -25,11 +25,11 @@ public final class MainPanel extends JPanel {
     super.paintComponent(g);
     Graphics2D g2 = (Graphics2D) g.create();
     g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-    String txt = "protected void paint";
+    String text = "protected void paint";
     Font font = g2.getFont().deriveFont(32f);
-    GlyphVector gv = font.createGlyphVector(g2.getFontRenderContext(), txt);
+    GlyphVector gv = font.createGlyphVector(g2.getFontRenderContext(), text);
     if (gv.getNumGlyphs() > 0) {
-      Arc2D path = new Arc2D.Double(50d, 50d, 200d, 150, 180d, -180d, Arc2D.OPEN);
+      Arc2D path = new Arc2D.Double(50d, 50d, 200d, 150d, 180d, -180d, Arc2D.OPEN);
       g2.setPaint(Color.RED);
       g2.draw(path);
       g2.setPaint(Color.BLACK);
@@ -38,29 +38,41 @@ public final class MainPanel extends JPanel {
     g2.dispose();
   }
 
+  // Mutable state shared while walking along the flattened path
   private static final class PathState {
+    // index of the next glyph to place
     private int idx;
+    // distance from prevPt to the center of the next glyph
     private double next;
+    // half the advance of the next glyph
     private double nextAdvance;
+    // start point of the current subpath, used for SEG_CLOSE
+    private final Point2D startPt = new Point2D.Double();
     private final Point2D prevPt = new Point2D.Double();
   }
 
+  // Based on ShapeStroke.java from "Fun with Java2D - Strokes"
+  // http://www.jhlabs.com/java/java2d/strokes/
+  // (no repetition, no extra character spacing)
   public static Shape createTextOnPath(Shape shape, GlyphVector gv) {
     Path2D result = new Path2D.Double();
     PathState state = new PathState();
     int length = gv.getNumGlyphs();
     double[] points = new double[6];
     PathIterator pi = new FlatteningPathIterator(shape.getPathIterator(null), 1d);
-
     while (state.idx < length && !pi.isDone()) {
       int type = pi.currentSegment(points);
       if (type == PathIterator.SEG_MOVETO) {
-        result.moveTo(points[0], points[1]);
+        state.startPt.setLocation(points[0], points[1]);
         state.prevPt.setLocation(points[0], points[1]);
         state.nextAdvance = gv.getGlyphMetrics(state.idx).getAdvance() * .5;
         state.next = state.nextAdvance;
       } else if (type == PathIterator.SEG_LINETO) {
-        appendGlyphsOnLine(result, state, points, gv, length);
+        appendGlyphsOnLine(result, state, points[0], points[1], gv);
+      } else if (type == PathIterator.SEG_CLOSE) {
+        // SEG_CLOSE has no coordinates, so treat it as a line
+        // back to the start point of the current subpath
+        appendGlyphsOnLine(result, state, state.startPt.getX(), state.startPt.getY(), gv);
       }
       pi.next();
     }
@@ -68,95 +80,38 @@ public final class MainPanel extends JPanel {
   }
 
   private static void appendGlyphsOnLine(
-      Path2D result, PathState s, double[] pts, GlyphVector gv, int len) {
-    double dx = pts[0] - s.prevPt.getX();
-    double dy = pts[1] - s.prevPt.getY();
+      Path2D result, PathState state, double toX, double toY, GlyphVector gv) {
+    double dx = toX - state.prevPt.getX();
+    double dy = toY - state.prevPt.getY();
     double distance = Math.hypot(dx, dy);
-
-    if (distance >= s.next) {
-      double r = 1d / distance;
+    // Skip zero-length segments to avoid division by zero
+    if (distance > 0d && distance >= state.next) {
       double angle = Math.atan2(dy, dx);
-      while (s.idx < len && distance >= s.next) {
-        double x = s.prevPt.getX() + s.next * dx * r;
-        double y = s.prevPt.getY() + s.next * dy * r;
-        double advance = s.nextAdvance;
-        s.nextAdvance = getNextAdvance(gv, s.idx, len);
-
+      int length = gv.getNumGlyphs();
+      while (state.idx < length && distance >= state.next) {
+        double ratio = state.next / distance;
+        double x = state.prevPt.getX() + dx * ratio;
+        double y = state.prevPt.getY() + dy * ratio;
+        double advance = state.nextAdvance;
+        state.nextAdvance = getNextAdvance(gv, state.idx);
+        // Rotate the glyph around its horizontal center
         AffineTransform at = AffineTransform.getTranslateInstance(x, y);
         at.rotate(angle);
-        Point2D p = gv.getGlyphPosition(s.idx);
-        at.translate(-p.getX() - advance, -p.getY());
-        result.append(at.createTransformedShape(gv.getGlyphOutline(s.idx)), false);
-
-        s.next += advance + s.nextAdvance;
-        s.idx++;
+        Point2D pt = gv.getGlyphPosition(state.idx);
+        at.translate(-pt.getX() - advance, -pt.getY());
+        result.append(at.createTransformedShape(gv.getGlyphOutline(state.idx)), false);
+        state.next += advance + state.nextAdvance;
+        state.idx++;
       }
     }
-    s.next -= distance;
-    s.prevPt.setLocation(pts[0], pts[1]);
+    state.next -= distance;
+    state.prevPt.setLocation(toX, toY);
   }
 
-  // // [Fun with Java2D - Strokes](http://www.jhlabs.com/java/java2d/strokes/)
-  // // http://www.jhlabs.com/java/java2d/strokes/ShapeStroke.java
-  // @SuppressWarnings("ExecutableStatementCount")
-  // public static Shape createTextOnPath(Shape shape, GlyphVector gv) {
-  //   double[] points = new double[6];
-  //   Point2D prevPt = new Point2D.Double();
-  //   double nextAdvance = 0d;
-  //   double next = 0d;
-  //   Path2D result = new Path2D.Double();
-  //   int length = gv.getNumGlyphs();
-  //   int idx = 0;
-  //   PathIterator pi = new FlatteningPathIterator(shape.getPathIterator(null), 1d);
-  //   while (idx < length && !pi.isDone()) {
-  //     switch (pi.currentSegment(points)) {
-  //       case PathIterator.SEG_MOVETO:
-  //         result.moveTo(points[0], points[1]);
-  //         prevPt.setLocation(points[0], points[1]);
-  //         nextAdvance = gv.getGlyphMetrics(idx).getAdvance() * .5;
-  //         next = nextAdvance;
-  //         break;
-  //
-  //       case PathIterator.SEG_LINETO:
-  //         double dx = points[0] - prevPt.getX();
-  //         double dy = points[1] - prevPt.getY();
-  //         double distance = Math.hypot(dx, dy);
-  //         if (distance >= next) {
-  //           double r = 1d / distance;
-  //           double angle = Math.atan2(dy, dx);
-  //           while (idx < length && distance >= next) {
-  //             double x = prevPt.getX() + next * dx * r;
-  //             double y = prevPt.getY() + next * dy * r;
-  //             double advance = nextAdvance;
-  //             nextAdvance = getNextAdvance(gv, idx, length);
-  //             AffineTransform at = AffineTransform.getTranslateInstance(x, y);
-  //             at.rotate(angle);
-  //             Point2D pt = gv.getGlyphPosition(idx);
-  //             at.translate(-pt.getX() - advance, -pt.getY());
-  //             result.append(at.createTransformedShape(gv.getGlyphOutline(idx)), false);
-  //             next += advance + nextAdvance;
-  //             idx++;
-  //           }
-  //         }
-  //         next -= distance;
-  //         prevPt.setLocation(points[0], points[1]);
-  //         break;
-  //
-  //       default:
-  //     }
-  //     pi.next();
-  //   }
-  //   return result;
-  // }
-
-  private static double getNextAdvance(GlyphVector gv, int idx, int length) {
-    double na;
-    if (idx < length - 1) {
-      na = gv.getGlyphMetrics(idx + 1).getAdvance() * .5;
-    } else {
-      na = 0d;
-    }
-    return na;
+  // Returns half the advance of the glyph following idx, or 0 for the last glyph
+  private static double getNextAdvance(GlyphVector gv, int idx) {
+    int nextIdx = idx + 1;
+    return nextIdx < gv.getNumGlyphs() ? gv.getGlyphMetrics(nextIdx).getAdvance() * .5 : 0d;
   }
 
   public static void main(String[] args) {
