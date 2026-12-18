@@ -15,15 +15,18 @@ import javax.swing.UIManager.LookAndFeelInfo;
 public final class MainPanel extends JPanel {
   private MainPanel() {
     super(new BorderLayout());
-    ComboBoxModel<LookAndFeelInfo> model = makeModel();
+    ComboBoxModel<LookAndFeelInfo> model = createModel();
     JComboBox<LookAndFeelInfo> combo = new LookAndFeelComboBox(model) {
       @Override public void updateUI() {
         super.updateUI();
         String name = getUI().getClass().getName();
         if (name.contains("MetalComboBoxUI") || name.contains("MotifComboBoxUI")) {
+          // The numeric keypad arrow keys are also bound to selectNext/selectPrevious
           InputMap im = getInputMap(WHEN_ANCESTOR_OF_FOCUSED_COMPONENT);
           im.put(KeyStroke.getKeyStroke("DOWN"), "selectNext2");
+          im.put(KeyStroke.getKeyStroke("KP_DOWN"), "selectNext2");
           im.put(KeyStroke.getKeyStroke("UP"), "selectPrevious2");
+          im.put(KeyStroke.getKeyStroke("KP_UP"), "selectPrevious2");
         }
       }
     };
@@ -38,7 +41,7 @@ public final class MainPanel extends JPanel {
     setPreferredSize(new Dimension(320, 240));
   }
 
-  private static ComboBoxModel<LookAndFeelInfo> makeModel() {
+  private static ComboBoxModel<LookAndFeelInfo> createModel() {
     return new DefaultComboBoxModel<>(UIManager.getInstalledLookAndFeels());
   }
 
@@ -59,8 +62,8 @@ public final class MainPanel extends JPanel {
 class LookAndFeelComboBox extends JComboBox<LookAndFeelInfo> {
   private transient ItemListener listener;
 
-  protected LookAndFeelComboBox(ComboBoxModel<LookAndFeelInfo> lnf) {
-    super(lnf);
+  protected LookAndFeelComboBox(ComboBoxModel<LookAndFeelInfo> model) {
+    super(model);
   }
 
   @Override public void updateUI() {
