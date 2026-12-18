@@ -288,22 +288,57 @@ class ResizePanel extends JPanel {
 }
 
 class ResizeWindowListener extends MouseAdapter {
-  private final Rectangle rect = new Rectangle();
+  private final Rectangle startRect = new Rectangle();
+  private final Point startPt = new Point();
 
   @Override public void mousePressed(MouseEvent e) {
     Component p = SwingUtilities.getRoot(e.getComponent());
     if (p instanceof Window) {
-      rect.setBounds(p.getBounds());
+      startRect.setBounds(p.getBounds());
+      startPt.setLocation(e.getLocationOnScreen());
+      setDragCursor(p, e.getComponent().getCursor(), true);
     }
   }
 
   @Override public void mouseDragged(MouseEvent e) {
     Component c = e.getComponent();
     Component p = SwingUtilities.getRoot(c);
-    if (!rect.isEmpty() && c instanceof SideLabel && p instanceof Window) {
+    if (!startRect.isEmpty() && c instanceof SideLabel && p instanceof Window) {
       Side side = ((SideLabel) c).getSide();
-      p.setBounds(side.getBounds(rect, e.getPoint()));
+      // Use screen coordinates since the label itself moves while resizing
+      Point delta = e.getLocationOnScreen();
+      delta.translate(-startPt.x, -startPt.y);
+      Rectangle r = side.getBounds(new Rectangle(startRect), delta);
+      p.setBounds(ensureMinimumSize(r, p.getMinimumSize()));
     }
+  }
+
+  @Override public void mouseReleased(MouseEvent e) {
+    Component p = SwingUtilities.getRoot(e.getComponent());
+    setDragCursor(p, Cursor.getDefaultCursor(), false);
+  }
+
+  // Cover the frame with the glass pane to keep the same cursor while dragging
+  private static void setDragCursor(Component root, Cursor cursor, boolean visible) {
+    if (root instanceof RootPaneContainer) {
+      Component glassPane = ((RootPaneContainer) root).getGlassPane();
+      glassPane.setCursor(cursor);
+      glassPane.setVisible(visible);
+    }
+  }
+
+  private Rectangle ensureMinimumSize(Rectangle r, Dimension min) {
+    int width = Math.max(r.width, min.width);
+    int height = Math.max(r.height, min.height);
+    // Keep the opposite edge fixed when dragging the left or top side
+    if (r.x != startRect.x) {
+      r.x += r.width - width;
+    }
+    if (r.y != startRect.y) {
+      r.y += r.height - height;
+    }
+    r.setSize(width, height);
+    return r;
   }
 }
 
