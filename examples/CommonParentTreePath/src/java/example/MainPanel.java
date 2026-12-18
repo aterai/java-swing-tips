@@ -5,7 +5,11 @@
 package example;
 
 import java.awt.*;
+import java.awt.event.ActionListener;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.logging.Logger;
 import java.util.stream.Stream;
@@ -62,17 +66,25 @@ final class TreePopupMenu extends JPopupMenu {
       addAncestorListener(listener);
     }
   };
+  // Menu items that act on the node under the mouse cursor
+  private final List<JMenuItem> nodeItems = new ArrayList<>();
   private TreePath path;
 
   /* default */ TreePopupMenu() {
     super();
     add("getCommonParent").addActionListener(e -> showCommonParent());
     addSeparator();
-    add("add").addActionListener(e -> addNode());
-    add("add & reload").addActionListener(e -> addAndReload());
-    add("edit").addActionListener(e -> edit());
+    addNodeItem("add", e -> addNode());
+    addNodeItem("add & reload", e -> addAndReload());
+    addNodeItem("edit", e -> editNode());
     addSeparator();
-    add("remove").addActionListener(e -> remove());
+    addNodeItem("remove", e -> removeNode());
+  }
+
+  private void addNodeItem(String text, ActionListener listener) {
+    JMenuItem item = add(text);
+    item.addActionListener(listener);
+    nodeItems.add(item);
   }
 
   private void showCommonParent() {
@@ -91,7 +103,7 @@ final class TreePopupMenu extends JPopupMenu {
   private void addNode() {
     JTree tree = (JTree) getInvoker();
     DefaultTreeModel model = (DefaultTreeModel) tree.getModel();
-    MutableTreeNode parent = (DefaultMutableTreeNode) path.getLastPathComponent();
+    MutableTreeNode parent = (MutableTreeNode) path.getLastPathComponent();
     DefaultMutableTreeNode child = new DefaultMutableTreeNode("New node");
     model.insertNodeInto(child, parent, parent.getChildCount());
     tree.scrollPathToVisible(new TreePath(child.getPath()));
@@ -107,21 +119,21 @@ final class TreePopupMenu extends JPopupMenu {
     tree.scrollPathToVisible(new TreePath(child.getPath()));
   }
 
-  private void edit() {
+  private void editNode() {
     Object node = path.getLastPathComponent();
     if (node instanceof DefaultMutableTreeNode) {
-      DefaultMutableTreeNode leaf = (DefaultMutableTreeNode) node;
-      field.setText(leaf.getUserObject().toString());
+      DefaultMutableTreeNode treeNode = (DefaultMutableTreeNode) node;
+      field.setText(Objects.toString(treeNode.getUserObject(), ""));
       JTree tree = (JTree) getInvoker();
       int ret = JOptionPane.showConfirmDialog(
-          tree, field, "edit", JOptionPane.YES_NO_OPTION);
+          tree, field, "edit", JOptionPane.OK_CANCEL_OPTION);
       if (ret == JOptionPane.OK_OPTION) {
         tree.getModel().valueForPathChanged(path, field.getText());
       }
     }
   }
 
-  private void remove() {
+  private void removeNode() {
     DefaultMutableTreeNode node = (DefaultMutableTreeNode) path.getLastPathComponent();
     if (!node.isRoot()) {
       JTree tree = (JTree) getInvoker();
@@ -134,6 +146,9 @@ final class TreePopupMenu extends JPopupMenu {
     if (c instanceof JTree) {
       JTree tree = (JTree) c;
       path = tree.getPathForLocation(x, y);
+      // Disable the node actions when the popup is opened on an empty area
+      boolean hasPath = path != null;
+      nodeItems.forEach(item -> item.setEnabled(hasPath));
       super.show(c, x, y);
     }
   }
@@ -166,17 +181,16 @@ final class TreeUtils {
         .orElse(null);
   }
 
-  @SuppressWarnings({"PMD.UseVarargs", "PMD.OnlyOneReturn", "ReturnCount"})
-  public static <T> T[] getCommonPath(T[] node1, T[] node2) {
-    int min = Math.min(node1.length, node2.length);
-    for (int len = min; len > 0; len--) {
-      T[] a1 = Arrays.copyOf(node1, len);
-      T[] a2 = Arrays.copyOf(node2, len);
-      if (Arrays.deepEquals(a1, a2)) {
-        return a1;
-      }
+  @SuppressWarnings("PMD.UseVarargs")
+  public static <T> T[] getCommonPath(T[] path1, T[] path2) {
+    int min = Math.min(path1.length, path2.length);
+    int len = 0;
+    // Count the length of the common prefix from the root node
+    while (len < min && Objects.equals(path1[len], path2[len])) {
+      len++;
     }
-    return Arrays.copyOf(node1, 1);
+    // Paths in the same JTree always share the root node
+    return Arrays.copyOf(path1, Math.max(len, 1));
   }
 
   // Optional<TreeNode[]> findCommon(DefaultTreeModel model, List<TreeNode> nodes) {
