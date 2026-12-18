@@ -25,11 +25,11 @@ public final class MainPanel extends JPanel {
 
     JPopupMenu popup1 = new JPopupMenu("JPopupMenu#setLabel(...)") {
       @Override public void updateUI() {
-        setBorder(null);
+        setBorder(null); // Let the LookAndFeel install its default border
         super.updateUI();
         Border border = getBorder();
         String title = getLabel();
-        if (!isCompoundMotifBorderBorder(border) && title != null) {
+        if (title != null && !hasMotifBorder(border)) {
           Color color = UIManager.getColor("Separator.foreground");
           Border underline = BorderFactory.createMatteBorder(1, 0, 0, 0, color);
           Border labelBorder = BorderFactory.createTitledBorder(
@@ -49,15 +49,18 @@ public final class MainPanel extends JPanel {
     setPreferredSize(new Dimension(320, 240));
   }
 
-  private static boolean isCompoundMotifBorderBorder(Border border) {
-    boolean b0 = border instanceof CompoundBorder;
-    boolean b1 = b0 && isMotifBorder(((CompoundBorder) border).getInsideBorder());
-    boolean b2 = b0 && isMotifBorder(((CompoundBorder) border).getOutsideBorder());
-    return b1 || b2;
+  // MotifLookAndFeel already paints the JPopupMenu label with its own border
+  private static boolean hasMotifBorder(Border border) {
+    boolean motif = isMotifBorder(border);
+    if (border instanceof CompoundBorder) {
+      CompoundBorder b = (CompoundBorder) border;
+      motif = isMotifBorder(b.getOutsideBorder()) || isMotifBorder(b.getInsideBorder());
+    }
+    return motif;
   }
 
   private static boolean isMotifBorder(Border border) {
-    return border.getClass().getName().contains("MotifBorders");
+    return border != null && border.getClass().getName().contains("MotifBorders");
   }
 
   private static JPopupMenu initPopup(JPopupMenu popup) {
@@ -107,7 +110,7 @@ final class LookAndFeelUtils {
     JMenu menu = new JMenu("LookAndFeel");
     ButtonGroup buttonGroup = new ButtonGroup();
     for (UIManager.LookAndFeelInfo info : UIManager.getInstalledLookAndFeels()) {
-      AbstractButton b = makeButton(info);
+      AbstractButton b = createButton(info);
       initLookAndFeelAction(info, b);
       menu.add(b);
       buttonGroup.add(b);
@@ -115,7 +118,7 @@ final class LookAndFeelUtils {
     return menu;
   }
 
-  private static AbstractButton makeButton(UIManager.LookAndFeelInfo info) {
+  private static AbstractButton createButton(UIManager.LookAndFeelInfo info) {
     boolean selected = info.getClassName().equals(lookAndFeel);
     return new JRadioButtonMenuItem(info.getName(), selected);
   }
