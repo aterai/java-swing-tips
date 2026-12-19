@@ -11,7 +11,6 @@ import java.awt.event.MouseMotionListener;
 import java.awt.event.WindowEvent;
 import java.beans.PropertyVetoException;
 import java.util.Objects;
-import java.util.Optional;
 import java.util.logging.Logger;
 import javax.swing.*;
 import javax.swing.plaf.basic.BasicInternalFrameUI;
@@ -66,20 +65,18 @@ public final class MainPanel extends JPanel {
       Toolkit.getDefaultToolkit().beep();
       // return;
     }
-    // XXX: JFrame frame = new JFrame();
+    // The frame must be created before changing the LookAndFeel to keep the MetalRootPaneUI
     frame.setUndecorated(true);
 
     JRootPane root = frame.getRootPane();
     root.setWindowDecorationStyle(JRootPane.PLAIN_DIALOG);
     JLayeredPane layeredPane = root.getLayeredPane();
-    Optional.ofNullable(layeredPane.getComponent(1)).ifPresent(c -> c.setVisible(false));
-    // if (Objects.nonNull(c) {
-    //   c.setVisible(false);
-    //   // layeredPane.remove(c);
-    // }
-    // JComponent sampleTitlePane = new JLabel();
-    // layeredPane.add(sampleTitlePane, JLayeredPane.FRAME_CONTENT_LAYER);
-    // sampleTitlePane.setVisible(true);
+    // Hide the title pane that MetalRootPaneUI adds to the same layer as the content pane
+    for (Component c : layeredPane.getComponentsInLayer(JLayeredPane.FRAME_CONTENT_LAYER)) {
+      if (!Objects.equals(c, root.getContentPane())) {
+        c.setVisible(false);
+      }
+    }
 
     frame.setMinimumSize(new Dimension(300, 120));
     frame.setDefaultCloseOperation(WindowConstants.EXIT_ON_CLOSE);
@@ -152,7 +149,7 @@ final class LookAndFeelUtils {
     JMenu menu = new JMenu("LookAndFeel");
     ButtonGroup buttonGroup = new ButtonGroup();
     for (UIManager.LookAndFeelInfo info : UIManager.getInstalledLookAndFeels()) {
-      AbstractButton b = makeButton(info);
+      AbstractButton b = createButton(info);
       initLookAndFeelAction(info, b);
       menu.add(b);
       buttonGroup.add(b);
@@ -160,7 +157,7 @@ final class LookAndFeelUtils {
     return menu;
   }
 
-  private static AbstractButton makeButton(UIManager.LookAndFeelInfo info) {
+  private static AbstractButton createButton(UIManager.LookAndFeelInfo info) {
     boolean selected = info.getClassName().equals(lookAndFeel);
     return new JRadioButtonMenuItem(info.getName(), selected);
   }
@@ -192,7 +189,11 @@ final class LookAndFeelUtils {
 
   private static void updateLookAndFeel() {
     for (Window window : Window.getWindows()) {
-      SwingUtilities.updateComponentTreeUI(window);
+      // Do not update the JRootPane itself, otherwise its resizable decorations are lost
+      if (window instanceof RootPaneContainer) {
+        Container contentPane = ((RootPaneContainer) window).getContentPane();
+        SwingUtilities.updateComponentTreeUI(contentPane);
+      }
     }
   }
 }
