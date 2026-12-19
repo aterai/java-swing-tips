@@ -262,11 +262,11 @@ class BackgroundTask extends SwingWorker<Integer, Object> {
     indeterminate.setIndeterminate(true);
     // Indeterminate loop:
     for (int i = 0; i < 200; i++) {
-      int iv = rnd.nextInt(50) + 1;
-      Thread.sleep(iv);
+      total += sleepRandomly();
+      // The JProgressBar is not displayed in a container, so its animation timer
+      // does not run: advance the animation frame manually
       ((IndeterminateProgressBarUI) indeterminate.getUI()).incrementAnimationIndex();
       publish(indeterminate);
-      total += iv;
     }
     return 1 + total / 100;
   }
@@ -274,11 +274,12 @@ class BackgroundTask extends SwingWorker<Integer, Object> {
   protected String getResultMessage() {
     String text;
     try {
-      int total = get();
-      text = String.format("%s(%dms)%n", total >= 0 ? "Done" : "Disposed", total);
-    } catch (InterruptedException | ExecutionException ex) {
+      text = String.format("Done(%dms)", get());
+    } catch (InterruptedException ex) {
       text = ex.getMessage();
       Thread.currentThread().interrupt();
+    } catch (ExecutionException ex) {
+      text = ex.getMessage();
     }
     return text;
   }
