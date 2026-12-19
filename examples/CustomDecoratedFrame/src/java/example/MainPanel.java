@@ -51,7 +51,7 @@ public final class MainPanel extends JPanel {
     setPreferredSize(new Dimension(320, 240));
   }
 
-  private static JButton makeCloseButton() {
+  private static JButton createCloseButton() {
     JButton button = new JButton(new CloseIcon());
     button.setContentAreaFilled(false);
     button.setFocusPainted(false);
@@ -69,7 +69,7 @@ public final class MainPanel extends JPanel {
     return button;
   }
 
-  // private static JButton makeIconifyButton() {
+  // private static JButton createIconifyButton() {
   //   JButton iconify = new JButton("_");
   //   iconify.setContentAreaFilled(false);
   //   iconify.setFocusPainted(false);
@@ -83,7 +83,7 @@ public final class MainPanel extends JPanel {
     return contentPanel;
   }
 
-  public JFrame makeFrame(String title) {
+  public JFrame createFrame(String title) {
     JFrame frame = new JFrame(title) {
       @Override public Container getContentPane() {
         return getMainContentPane();
@@ -94,7 +94,7 @@ public final class MainPanel extends JPanel {
     if (gc != null && gc.isTranslucencyCapable()) {
       frame.setBackground(new Color(0x0, true));
     }
-    JPanel titleBar = makeTitleBar(title);
+    JPanel titleBar = createTitleBar(title);
 
     MouseInputListener rwl = new ResizeWindowListener();
     Stream.of(left, right, top, bottom, topLeft, topRight, bottomLeft, bottomRight)
@@ -133,7 +133,7 @@ public final class MainPanel extends JPanel {
     return frame;
   }
 
-  private static JPanel makeTitleBar(String title) {
+  private static JPanel createTitleBar(String title) {
     JPanel titleBar = new JPanel(new BorderLayout());
     MouseInputListener dwl = new DragWindowListener();
     titleBar.addMouseListener(dwl);
@@ -142,7 +142,7 @@ public final class MainPanel extends JPanel {
     // titleBar.setBackground(Color.ORANGE);
     titleBar.setBorder(BorderFactory.createEmptyBorder(W, W, W, W));
     titleBar.add(new JLabel(title, SwingConstants.CENTER));
-    titleBar.add(makeCloseButton(), BorderLayout.EAST);
+    titleBar.add(createCloseButton(), BorderLayout.EAST);
     // titleBar.add(iconify, BorderLayout.WEST);
     return titleBar;
   }
@@ -161,7 +161,7 @@ public final class MainPanel extends JPanel {
       return;
     }
     MainPanel p = new MainPanel();
-    JFrame frame = p.makeFrame("@title@");
+    JFrame frame = p.createFrame("@title@");
     frame.setDefaultCloseOperation(WindowConstants.EXIT_ON_CLOSE);
     frame.getContentPane().add(p);
     frame.setMinimumSize(new Dimension(100, 100));
@@ -262,7 +262,7 @@ class SideLabel extends JLabel {
   protected SideLabel(Side side) {
     super();
     this.side = side;
-    EventQueue.invokeLater(() -> setCursor(side.getCursor()));
+    setCursor(side.getCursor());
   }
 
   public Side getSide() {
@@ -287,22 +287,57 @@ class SideLabel extends JLabel {
 }
 
 class ResizeWindowListener extends MouseInputAdapter {
-  private final Rectangle rect = new Rectangle();
+  private final Rectangle startRect = new Rectangle();
+  private final Point startPt = new Point();
 
   @Override public void mousePressed(MouseEvent e) {
     Component p = SwingUtilities.getRoot(e.getComponent());
     if (p instanceof Window) {
-      rect.setBounds(p.getBounds());
+      startRect.setBounds(p.getBounds());
+      startPt.setLocation(e.getLocationOnScreen());
+      setDragCursor(p, e.getComponent().getCursor(), true);
     }
   }
 
   @Override public void mouseDragged(MouseEvent e) {
     Component c = e.getComponent();
     Component p = SwingUtilities.getRoot(c);
-    if (!rect.isEmpty() && c instanceof SideLabel && p instanceof Window) {
+    if (!startRect.isEmpty() && c instanceof SideLabel && p instanceof Window) {
       Side side = ((SideLabel) c).getSide();
-      p.setBounds(side.getBounds(rect, e.getPoint()));
+      // Use screen coordinates since the label itself moves while resizing
+      Point delta = e.getLocationOnScreen();
+      delta.translate(-startPt.x, -startPt.y);
+      Rectangle r = side.getBounds(new Rectangle(startRect), delta);
+      p.setBounds(ensureMinimumSize(r, p.getMinimumSize()));
     }
+  }
+
+  @Override public void mouseReleased(MouseEvent e) {
+    Component p = SwingUtilities.getRoot(e.getComponent());
+    setDragCursor(p, Cursor.getDefaultCursor(), false);
+  }
+
+  // Cover the frame with the glass pane to keep the same cursor while dragging
+  private static void setDragCursor(Component root, Cursor cursor, boolean visible) {
+    if (root instanceof RootPaneContainer) {
+      Component glassPane = ((RootPaneContainer) root).getGlassPane();
+      glassPane.setCursor(cursor);
+      glassPane.setVisible(visible);
+    }
+  }
+
+  private Rectangle ensureMinimumSize(Rectangle r, Dimension min) {
+    int width = Math.max(r.width, min.width);
+    int height = Math.max(r.height, min.height);
+    // Keep the opposite edge fixed when dragging the left or top side
+    if (r.x != startRect.x) {
+      r.x += r.width - width;
+    }
+    if (r.y != startRect.y) {
+      r.y += r.height - height;
+    }
+    r.setSize(width, height);
+    return r;
   }
 }
 
