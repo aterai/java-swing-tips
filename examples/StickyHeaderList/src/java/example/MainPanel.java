@@ -25,9 +25,9 @@ public final class MainPanel extends JPanel {
 
   private static ListModel<String> createModel() {
     DefaultListModel<String> model = new DefaultListModel<>();
+    LocalDateTime now = LocalDateTime.now(ZoneId.systemDefault());
     for (int i = 0; i < 100; i++) {
       String indent = i % 10 == 0 ? "" : "    ";
-      LocalDateTime now = LocalDateTime.now(ZoneId.systemDefault());
       model.addElement(String.format("%s%04d: %s", indent, i, now));
     }
     return model;
@@ -73,6 +73,8 @@ public final class MainPanel extends JPanel {
 }
 
 class StickyLayerUI extends LayerUI<JScrollPane> {
+  // Rows whose text starts with this prefix (not indented) are headers.
+  private static final String HEADER_PREFIX = "0";
   private final JPanel renderer = new JPanel();
 
   // The header indices are computed while painting, so the sticky header
@@ -128,12 +130,16 @@ class StickyLayerUI extends LayerUI<JScrollPane> {
 
   // JList#getNextMatch(...) also checks the start index itself,
   // so a header row that is the first visible row is its own header.
+  // It also wraps around the end of the list, so an index found on the
+  // wrong side of the start index is treated as "not found".
   private static int getHeaderIndex(JList<?> list, int start) {
-    return list.getNextMatch("0", start, Position.Bias.Backward);
+    int idx = list.getNextMatch(HEADER_PREFIX, start, Position.Bias.Backward);
+    return idx <= start ? idx : -1;
   }
 
   private static int getNextHeaderIndex(JList<?> list, int start) {
-    return list.getNextMatch("0", start, Position.Bias.Forward);
+    int idx = list.getNextMatch(HEADER_PREFIX, start, Position.Bias.Forward);
+    return idx >= start ? idx : -1;
   }
 
   private static Rectangle getHeaderRect(JList<?> list, int i, Component dst, Dimension d) {
