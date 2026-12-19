@@ -17,34 +17,33 @@ import javax.swing.*;
 public final class MainPanel extends JPanel {
   private MainPanel() {
     super(new GridLayout(0, 1, 0, 0));
-    JSplitPane split1 = makeSplitPane("Default(ResizeWeight:0.5)");
+    JSplitPane split1 = createSplitPane("Default(ResizeWeight:0.5)");
     add(split1);
-    JSplitPane split2 = makeSplitPane("SplitPaneWrapper(Keep ratio)");
+    JSplitPane split2 = createSplitPane("SplitPaneWrapper(Keep ratio)");
     add(new SplitPaneWrapper(split2));
-    List<JSplitPane> list = Arrays.asList(split1, split2);
+    List<JSplitPane> splitPanes = Arrays.asList(split1, split2);
     JMenu menu = new JMenu("JSplitPane");
     menu.add("resetToPreferredSizes").addActionListener(e ->
-        list.forEach(JSplitPane::resetToPreferredSizes));
-    JMenuBar mb = new JMenuBar();
-    mb.add(menu);
+        splitPanes.forEach(JSplitPane::resetToPreferredSizes));
+    JMenuBar menuBar = new JMenuBar();
+    menuBar.add(menu);
     EventQueue.invokeLater(() -> {
-      getRootPane().setJMenuBar(mb);
-      list.forEach(s -> s.setDividerLocation(.5));
+      getRootPane().setJMenuBar(menuBar);
+      splitPanes.forEach(s -> s.setDividerLocation(.5));
     });
     setPreferredSize(new Dimension(320, 240));
   }
 
-  private static JSplitPane makeSplitPane(String title) {
+  private static JSplitPane createSplitPane(String title) {
     JSplitPane split = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT);
     split.setBorder(BorderFactory.createTitledBorder(title));
-    split.setLeftComponent(makeLabel(Color.CYAN));
-    split.setRightComponent(makeLabel(Color.ORANGE));
+    split.setLeftComponent(createLabel(Color.CYAN));
+    split.setRightComponent(createLabel(Color.ORANGE));
     split.setResizeWeight(.5);
-    // EventQueue.invokeLater(() -> split.setDividerLocation(.5));
     return split;
   }
 
-  private static JLabel makeLabel(Color color) {
+  private static JLabel createLabel(Color color) {
     JLabel label = new JLabel(" ", SwingConstants.CENTER);
     label.setOpaque(true);
     label.setBackground(color);
@@ -88,18 +87,26 @@ class SplitPaneWrapper extends JPanel {
   }
 
   @Override public void doLayout() {
-    int size = getOrientedSize(splitPane);
-    int loc = splitPane.getDividerLocation();
-    BigDecimal ratio = BigDecimal.valueOf(loc / (double) size)
-        .setScale(2, RoundingMode.HALF_UP);
-    super.doLayout();
-    if (splitPane.isShowing()) {
-      EventQueue.invokeLater(() -> {
-        int sz = getOrientedSize(splitPane);
-        int iv = (int) (.5 + sz * ratio.doubleValue());
-        splitPane.setDividerLocation(iv);
-      });
+    int oldSize = getOrientedSize(splitPane);
+    if (!splitPane.isShowing() || oldSize <= 0) {
+      // The split ratio cannot be computed yet (avoid division by zero)
+      super.doLayout();
+      return;
     }
+    int location = splitPane.getDividerLocation();
+    // Round the ratio to two decimal places so that rounding errors
+    // do not accumulate over repeated resizing
+    double ratio = BigDecimal.valueOf(location / (double) oldSize)
+        .setScale(2, RoundingMode.HALF_UP)
+        .doubleValue();
+    super.doLayout();
+    EventQueue.invokeLater(() -> {
+      int newSize = getOrientedSize(splitPane);
+      // Do not move the divider if the JSplitPane has not been resized
+      if (newSize != oldSize) {
+        splitPane.setDividerLocation((int) Math.round(newSize * ratio));
+      }
+    });
   }
 
   @Override public final Component add(Component comp) {
