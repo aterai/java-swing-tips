@@ -96,11 +96,13 @@ public final class MainPanel extends JPanel {
       Document doc = textArea.getDocument();
       String text = doc.getText(0, doc.getLength());
       Matcher matcher = Pattern.compile(pattern).matcher(text);
-      int pos = 0;
-      while (matcher.find(pos) && !matcher.group().isEmpty()) {
-        pos = matcher.end();
-        highlighter.addHighlight(matcher.start(), pos, HIGHLIGHT);
+      while (matcher.find()) {
+        // Skip empty matches (e.g. "a*"), Matcher#find() advances past them by itself
+        if (matcher.end() > matcher.start()) {
+          highlighter.addHighlight(matcher.start(), matcher.end(), HIGHLIGHT);
+        }
       }
+      // int pos = 0;
       // while ((pos = text.indexOf(pattern, pos)) >= 0) {
       //   highlighter.addHighlight(pos, pos + pattern.length(), HIGHLIGHT);
       //   pos += pattern.length();

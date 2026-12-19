@@ -103,12 +103,11 @@ public final class MainPanel extends JPanel {
         String text = doc.getText(0, doc.getLength());
         Matcher matcher = Pattern.compile(pattern).matcher(text);
         HighlightPainter painter = new DefaultHighlightPainter(Color.YELLOW);
-        int pos = 0;
-        while (matcher.find(pos) && !matcher.group().isEmpty()) {
-          int start = matcher.start();
-          int end = matcher.end();
-          highlighter.addHighlight(start, end, painter);
-          pos = end;
+        while (matcher.find()) {
+          // Skip empty matches (e.g. "a*"), Matcher#find() advances past them by itself
+          if (matcher.end() > matcher.start()) {
+            highlighter.addHighlight(matcher.start(), matcher.end(), painter);
+          }
         }
       } catch (BadLocationException | PatternSyntaxException ex) {
         UIManager.getLookAndFeel().provideErrorFeedback(field);

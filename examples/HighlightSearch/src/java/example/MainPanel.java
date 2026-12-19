@@ -128,21 +128,27 @@ public final class MainPanel extends JPanel {
     }
 
     @Override public void insertUpdate(DocumentEvent e) {
-      current = changeHighlight(current);
+      updateCurrent(current);
     }
 
     @Override public void removeUpdate(DocumentEvent e) {
-      current = changeHighlight(current);
+      updateCurrent(current);
     }
 
     @Override public void actionPerformed(ActionEvent e) {
       String cmd = e.getActionCommand();
       if (Objects.equals("prev", cmd)) {
-        current--;
+        updateCurrent(current - 1);
       } else if (Objects.equals("next", cmd)) {
-        current++;
+        updateCurrent(current + 1);
+      } else {
+        updateCurrent(current);
       }
-      current = changeHighlight(current);
+    }
+
+    private void updateCurrent(int index) {
+      // Restart from the first match after a search with no hits (-1)
+      current = Math.max(changeHighlight(index), 0);
     }
   }
 
