@@ -83,13 +83,10 @@ public final class MainPanel extends JPanel {
 
   private static Optional<Pattern> getPattern(String regex) {
     Optional<Pattern> op;
-    if (Objects.nonNull(regex) && !regex.isEmpty()) {
-      try {
-        op = Optional.of(Pattern.compile(regex));
-      } catch (PatternSyntaxException ex) {
-        op = Optional.empty();
-      }
-    } else {
+    try {
+      // An empty pattern matches every item, so clearing the field restores the whole list
+      op = Optional.of(Pattern.compile(regex));
+    } catch (PatternSyntaxException ex) {
       op = Optional.empty();
     }
     return op;

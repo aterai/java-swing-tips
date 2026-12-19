@@ -13,7 +13,6 @@ import java.awt.event.MouseEvent;
 import java.util.logging.Logger;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-import java.util.regex.PatternSyntaxException;
 import javax.swing.*;
 import javax.swing.event.CaretEvent;
 import javax.swing.event.CaretListener;
@@ -101,19 +100,18 @@ class WordHighlightTextArea extends JTextArea {
     addKeyListener(handler);
   }
 
-  public static void setHighlight(JTextComponent tc, String pattern) {
+  public static void setHighlight(JTextComponent tc, String word) {
     removeWordHighlights(tc);
     try {
       Highlighter highlighter = tc.getHighlighter();
       Document doc = tc.getDocument();
       String text = doc.getText(0, doc.getLength());
-      Matcher matcher = Pattern.compile(pattern).matcher(text);
-      int pos = 0;
-      while (matcher.find(pos) && !matcher.group().isEmpty()) {
-        pos = matcher.end();
-        highlighter.addHighlight(matcher.start(), pos, HIGHLIGHT);
+      // Search for the word literally because it may contain regex metacharacters such as "."
+      Matcher matcher = Pattern.compile(word, Pattern.LITERAL).matcher(text);
+      while (matcher.find()) {
+        highlighter.addHighlight(matcher.start(), matcher.end(), HIGHLIGHT);
       }
-    } catch (BadLocationException | PatternSyntaxException ex) {
+    } catch (BadLocationException ex) {
       UIManager.getLookAndFeel().provideErrorFeedback(tc);
     }
   }

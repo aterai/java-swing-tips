@@ -20,6 +20,7 @@ import javax.swing.event.DocumentListener;
 import javax.swing.plaf.LayerUI;
 import javax.swing.text.BadLocationException;
 import javax.swing.text.DefaultHighlighter.DefaultHighlightPainter;
+import javax.swing.text.Document;
 import javax.swing.text.Highlighter;
 import javax.swing.text.Highlighter.HighlightPainter;
 import javax.swing.text.JTextComponent;
@@ -47,7 +48,7 @@ public final class MainPanel extends JPanel {
   private final JTextField field = new JTextField("Swing");
   private final JCheckBox checkCase = new JCheckBox("Match case");
   private final JCheckBox checkWord = new JCheckBox("Match whole word only");
-  private final PlaceholderLayerUI<JTextComponent> layerUI = new PlaceholderLayerUI<>();
+  private final MatchCountLayerUI<JTextComponent> layerUI = new MatchCountLayerUI<>();
 
   private MainPanel() {
     super(new BorderLayout());
@@ -61,11 +62,9 @@ public final class MainPanel extends JPanel {
     nextButton.setActionCommand("next");
 
     StyledDocument doc = textPane.getStyledDocument();
-    // Style def = StyleContext.getDefaultStyleContext().getStyle(StyleContext.DEFAULT_STYLE);
-    // Style regular = doc.addStyle("regular", def);
     Style def = doc.getStyle(StyleContext.DEFAULT_STYLE);
-    Style htf = doc.addStyle("highlight-text-foreground", def);
-    StyleConstants.setForeground(htf, new Color(0xFF_DD_FF));
+    Style current = doc.addStyle(DocUtils.CURRENT_STYLE, def);
+    StyleConstants.setForeground(current, new Color(0xFF_DD_FF));
 
     HighlightHandler handler = new HighlightHandler();
     field.getDocument().addDocumentListener(handler);
@@ -74,49 +73,59 @@ public final class MainPanel extends JPanel {
       b.addActionListener(handler);
     });
 
-    JPanel bp = new JPanel(new GridLayout(1, 2));
-    bp.add(prevButton);
-    bp.add(nextButton);
+    JPanel buttonPanel = new JPanel(new GridLayout(1, 2));
+    buttonPanel.add(prevButton);
+    buttonPanel.add(nextButton);
 
-    JPanel cp = new JPanel(new FlowLayout(FlowLayout.RIGHT));
-    cp.add(checkCase);
-    cp.add(checkWord);
+    JPanel checkPanel = new JPanel(new FlowLayout(FlowLayout.RIGHT));
+    checkPanel.add(checkCase);
+    checkPanel.add(checkWord);
 
-    JPanel sp = new JPanel(new BorderLayout(5, 5));
-    sp.setBorder(BorderFactory.createTitledBorder("Search"));
-    sp.add(new JLayer<>(field, layerUI));
-    sp.add(bp, BorderLayout.EAST);
-    sp.add(cp, BorderLayout.SOUTH);
+    JPanel searchPanel = new JPanel(new BorderLayout(5, 5));
+    searchPanel.setBorder(BorderFactory.createTitledBorder("Search"));
+    searchPanel.add(new JLayer<>(field, layerUI));
+    searchPanel.add(buttonPanel, BorderLayout.EAST);
+    searchPanel.add(checkPanel, BorderLayout.SOUTH);
 
     EventQueue.invokeLater(() -> changeHighlight(0));
 
-    add(sp, BorderLayout.NORTH);
+    add(searchPanel, BorderLayout.NORTH);
     add(new JScrollPane(textPane));
     setPreferredSize(new Dimension(320, 240));
   }
 
-  private Pattern getPattern(String txt) {
-    String cw = checkWord.isSelected() ? "\\b" : "";
-    String fmt = String.format("%s%s%s", cw, txt, cw);
-    boolean b = checkCase.isSelected();
-    int flags = b ? 0 : Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE;
-    Pattern pattern = null;
-    try {
-      pattern = Pattern.compile(fmt, flags);
-    } catch (PatternSyntaxException ex) {
-      field.setBackground(DocUtils.WARNING);
+  private Optional<Pattern> getPattern(String text) {
+    Optional<Pattern> pattern = Optional.empty();
+    if (!text.isEmpty()) {
+      // Wrap the input in a non-capturing group so that the word boundaries
+      // also apply to every alternative of a pattern such as "a|b"
+      String regex = checkWord.isSelected() ? "\\b(?:" + text + ")\\b" : text;
+      int flags = checkCase.isSelected() ? 0 : Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE;
+      try {
+        pattern = Optional.of(Pattern.compile(regex, flags));
+      } catch (PatternSyntaxException ex) {
+        field.setBackground(DocUtils.WARNING);
+      }
     }
     return pattern;
   }
 
-  private int changeHighlight(int idx) {
-    return Optional.ofNullable(field.getText())
-        .filter(txt -> !txt.isEmpty())
-        .map(this::getPattern)
-        .map(pattern -> {
-          JLabel hint = layerUI.getHintLabel();
-          return DocUtils.getHighlightIdx(textPane, hint, pattern, idx);
-        }).orElse(-1);
+  private int changeHighlight(int index) {
+    // Restore the background color that may have been changed by an invalid pattern
+    field.setBackground(UIManager.getColor("TextField.background"));
+    int current = getPattern(field.getText())
+        .map(pattern -> DocUtils.highlightCurrentMatch(textPane, pattern, index))
+        .orElseGet(() -> {
+          // Clear the stale highlights and text colors of the previous search
+          DocUtils.clearHighlights(textPane);
+          return -1;
+        });
+    int hits = textPane.getHighlighter().getHighlights().length;
+    JLabel hint = layerUI.getHintLabel();
+    hint.setOpaque(hits == 0);
+    hint.setText(String.format("%02d / %02d", current + 1, hits));
+    field.repaint();
+    return current;
   }
 
   private final class HighlightHandler implements DocumentListener, ActionListener {
@@ -127,21 +136,27 @@ public final class MainPanel extends JPanel {
     }
 
     @Override public void insertUpdate(DocumentEvent e) {
-      current = changeHighlight(current);
+      updateCurrent(current);
     }
 
     @Override public void removeUpdate(DocumentEvent e) {
-      current = changeHighlight(current);
+      updateCurrent(current);
     }
 
     @Override public void actionPerformed(ActionEvent e) {
       String cmd = e.getActionCommand();
       if (Objects.equals("prev", cmd)) {
-        current--;
+        updateCurrent(current - 1);
       } else if (Objects.equals("next", cmd)) {
-        current++;
+        updateCurrent(current + 1);
+      } else {
+        updateCurrent(current);
       }
-      current = changeHighlight(current);
+    }
+
+    private void updateCurrent(int index) {
+      // Restart from the first match after a search with no hits (-1)
+      current = Math.max(changeHighlight(index), 0);
     }
   }
 
@@ -168,51 +183,59 @@ public final class MainPanel extends JPanel {
 }
 
 final class DocUtils {
+  public static final String CURRENT_STYLE = "highlight-text-foreground";
   public static final Color WARNING = new Color(0xFF_C8_C8);
-  public static final Color CURRENT = new Color(0xAA_00_64_00, true);
-  public static final Color MATCHED = new Color(0x64_DD_DD_00, true);
-  public static final HighlightPainter CURRENT_PAINTER = new DefaultHighlightPainter(CURRENT);
-  public static final HighlightPainter MATCHED_PAINTER = new DefaultHighlightPainter(MATCHED);
+
+  private static final HighlightPainter CURRENT_PAINTER = new DefaultHighlightPainter(
+      new Color(0xAA_00_64_00, true));
+  private static final HighlightPainter MATCH_PAINTER = new DefaultHighlightPainter(
+      new Color(0x64_DD_DD_00, true));
 
   private DocUtils() {
-    /* Singleton */
+    /* Utility class */
   }
 
+  // JTextComponent#modelToView(int) is kept for Java 8 compatibility
+  @SuppressWarnings("deprecation")
   public static void scrollToCenter(JTextComponent tc, int pos) throws BadLocationException {
     Rectangle rect = tc.modelToView(pos);
     // Java 9: Rectangle rect = tc.modelToView2D(pos).getBounds();
     Container c = SwingUtilities.getAncestorOfClass(JViewport.class, tc);
     if (Objects.nonNull(rect) && c instanceof JViewport) {
-      rect.x = Math.round(rect.x - c.getWidth() / 2f);
-      rect.width = c.getWidth();
-      rect.height = Math.round(c.getHeight() / 2f);
+      // Expand the rectangle to the size of the viewport around its center
+      // so that the target position is scrolled to the center of the viewport
+      int w = c.getWidth();
+      int h = c.getHeight();
+      rect.x = Math.round(rect.x + rect.width / 2f - w / 2f);
+      rect.y = Math.round(rect.y + rect.height / 2f - h / 2f);
+      rect.setSize(w, h);
       tc.scrollRectToVisible(rect);
     }
   }
 
-  public static Highlighter updateHighlighter(JTextPane editor, Pattern pattern) {
+  public static void clearHighlights(JTextPane editor) {
     StyledDocument doc = editor.getStyledDocument();
     Style def = doc.getStyle(StyleContext.DEFAULT_STYLE);
-    // clear the previous highlight:
     Highlighter highlighter = editor.getHighlighter();
     for (Highlighter.Highlight h : highlighter.getHighlights()) {
+      // Restore the default text color
       int start = h.getStartOffset();
-      int end = h.getEndOffset();
-      doc.setCharacterAttributes(start, end - start, def, true);
+      doc.setCharacterAttributes(start, h.getEndOffset() - start, def, true);
     }
     highlighter.removeAllHighlights();
-    // doc.setCharacterAttributes(0, doc.getLength(), def, true);
+  }
 
-    // match highlighting:
+  public static Highlighter highlightAllMatches(JTextPane editor, Pattern pattern) {
+    clearHighlights(editor);
+    Highlighter highlighter = editor.getHighlighter();
+    Document doc = editor.getDocument();
     try {
       Matcher matcher = pattern.matcher(doc.getText(0, doc.getLength()));
-      int pos = 0;
-      while (matcher.find(pos) && !matcher.group().isEmpty()) {
-        int start = matcher.start();
-        int end = matcher.end();
-        highlighter.addHighlight(start, end, MATCHED_PAINTER);
-        // doc.setCharacterAttributes(start, end - start, red, true);
-        pos = end;
+      while (matcher.find()) {
+        // Skip empty matches (e.g. "a*"), Matcher#find() advances past them by itself
+        if (matcher.end() > matcher.start()) {
+          highlighter.addHighlight(matcher.start(), matcher.end(), MATCH_PAINTER);
+        }
       }
     } catch (BadLocationException ex) {
       // should never happen
@@ -223,26 +246,23 @@ final class DocUtils {
     return highlighter;
   }
 
-  public static int getHighlightIdx(JTextPane editor, JLabel hint, Pattern ptn, int idx) {
-    Highlighter highlighter = updateHighlighter(editor, ptn);
-    Highlighter.Highlight[] array = highlighter.getHighlights();
-    int hits = array.length;
-    int i = idx;
-    if (hits == 0) {
-      i = -1;
-      hint.setOpaque(true);
-    } else {
-      i = (i + hits) % hits;
-      hint.setOpaque(false);
-      Highlighter.Highlight hh = highlighter.getHighlights()[i];
+  public static int highlightCurrentMatch(JTextPane editor, Pattern pattern, int index) {
+    Highlighter highlighter = highlightAllMatches(editor, pattern);
+    Highlighter.Highlight[] highlights = highlighter.getHighlights();
+    int hits = highlights.length;
+    int current = -1;
+    if (hits > 0) {
+      // Wrap around in both directions (the previous button decrements the index)
+      current = Math.floorMod(index, hits);
+      Highlighter.Highlight hh = highlights[current];
       highlighter.removeHighlight(hh);
       int start = hh.getStartOffset();
       int end = hh.getEndOffset();
       StyledDocument doc = editor.getStyledDocument();
-      Style s = doc.getStyle("highlight-text-foreground");
       try {
         highlighter.addHighlight(start, end, CURRENT_PAINTER);
-        doc.setCharacterAttributes(start, end - start, s, true);
+        // HighlightPainter cannot change the text color, so apply a Style as well
+        doc.setCharacterAttributes(start, end - start, doc.getStyle(CURRENT_STYLE), true);
         scrollToCenter(editor, start);
       } catch (BadLocationException ex) {
         // should never happen
@@ -251,18 +271,11 @@ final class DocUtils {
         throw wrap;
       }
     }
-    hint.setText(String.format("%02d / %02d%n", i + 1, hits));
-    EventQueue.invokeLater(() -> {
-      Container c = SwingUtilities.getAncestorOfClass(JTextField.class, hint);
-      if (c instanceof JTextField) {
-        c.repaint();
-      }
-    });
-    return i;
+    return current;
   }
 }
 
-class PlaceholderLayerUI<V extends JTextComponent> extends LayerUI<V> {
+class MatchCountLayerUI<V extends JTextComponent> extends LayerUI<V> {
   private final JLabel hint = new JLabel() {
     @Override public void updateUI() {
       super.updateUI();
@@ -282,11 +295,7 @@ class PlaceholderLayerUI<V extends JTextComponent> extends LayerUI<V> {
       JTextComponent tc = (JTextComponent) ((JLayer<?>) c).getView();
       if (!tc.getText().isEmpty()) {
         Graphics2D g2 = (Graphics2D) g.create();
-        g2.setPaint(hint.getForeground());
         Dimension d = hint.getPreferredSize();
-        // Insets i = tc.getInsets();
-        // int x = tc.getWidth() - i.right - d.width - 1;
-        // int y = (tc.getHeight() - d.height) / 2;
         Rectangle r = SwingUtilities.calculateInnerArea(tc, null);
         int x = r.x + r.width - d.width - 1;
         int y = r.y + (r.height - d.height) / 2;

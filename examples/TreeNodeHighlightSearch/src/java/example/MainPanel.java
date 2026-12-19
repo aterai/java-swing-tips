@@ -81,7 +81,7 @@ public final class MainPanel extends JPanel {
     if (!node.isLeaf()) {
       // Java 9: Collections.list(node.children())
       Collections.list((Enumeration<?>) node.children())
-          .forEach(parent::pathByAddingChild);
+          .forEach(n -> collapseAll(tree, parent.pathByAddingChild(n)));
     }
     tree.collapsePath(parent);
   }

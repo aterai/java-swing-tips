@@ -112,27 +112,24 @@ class HighlightComboBox extends JComboBox<String> {
     ListCellRenderer<? super String> renderer = getRenderer();
     setRenderer((list, value, index, isSelected, cellHasFocus) -> {
       Component c = getEditor().getEditorComponent();
-      String pattern = c instanceof JTextField ? ((JTextField) c).getText() : "";
-      return index >= 0 && !pattern.isEmpty()
-          ? updateHighlight(value, field, pattern, isSelected)
+      String text = c instanceof JTextField ? ((JTextField) c).getText() : "";
+      return index >= 0 && !text.isEmpty()
+          ? updateHighlight(value, field, text, isSelected)
           : renderer.getListCellRendererComponent(
               list, value, index, isSelected, cellHasFocus);
     });
   }
 
-  private Component updateHighlight(String v, JTextField field, String regex, boolean sel) {
+  private Component updateHighlight(String v, JTextField field, String text, boolean sel) {
     Highlighter highlighter = field.getHighlighter();
     highlighter.removeAllHighlights();
     String txt = Objects.toString(v, "");
     field.setText(txt);
-    Matcher matcher = Pattern.compile(regex).matcher(txt);
-    int pos = 0;
+    // The items are filtered with String#contains(...), so search for the literal text as well
+    Matcher matcher = Pattern.compile(text, Pattern.LITERAL).matcher(txt);
     try {
-      while (matcher.find(pos) && !matcher.group().isEmpty()) {
-        int start = matcher.start();
-        int end = matcher.end();
-        highlighter.addHighlight(start, end, highlightPainter);
-        pos = end;
+      while (matcher.find()) {
+        highlighter.addHighlight(matcher.start(), matcher.end(), highlightPainter);
       }
     } catch (BadLocationException ex) {
       // should never happen

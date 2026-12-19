@@ -50,14 +50,14 @@ public final class MainPanel extends JPanel {
     });
     fireDocumentChangeEvent(sorter);
 
-    JPanel sp = new JPanel(new BorderLayout(5, 5));
-    sp.add(new JLabel("regex pattern:"), BorderLayout.WEST);
-    sp.add(field);
-    sp.add(Box.createVerticalStrut(2), BorderLayout.SOUTH);
-    sp.setBorder(BorderFactory.createTitledBorder("Search"));
+    JPanel searchPanel = new JPanel(new BorderLayout(5, 5));
+    searchPanel.add(new JLabel("regex pattern:"), BorderLayout.WEST);
+    searchPanel.add(field);
+    searchPanel.add(Box.createVerticalStrut(2), BorderLayout.SOUTH);
+    searchPanel.setBorder(BorderFactory.createTitledBorder("Search"));
 
     setBorder(BorderFactory.createEmptyBorder(5, 5, 5, 5));
-    add(sp, BorderLayout.NORTH);
+    add(searchPanel, BorderLayout.NORTH);
     add(new JScrollPane(table));
     setPreferredSize(new Dimension(320, 240));
   }
@@ -78,16 +78,15 @@ public final class MainPanel extends JPanel {
 
   public void fireDocumentChangeEvent(TableRowSorter<? extends TableModel> sorter) {
     field.setBackground(Color.WHITE);
-    String pattern = field.getText().trim();
-    if (pattern.isEmpty()) {
-      sorter.setRowFilter(null);
-      renderer.updatePattern("");
-    } else if (renderer.updatePattern(pattern)) {
-      try {
-        sorter.setRowFilter(RowFilter.regexFilter(pattern));
-      } catch (PatternSyntaxException ex) {
-        field.setBackground(WARNING_COLOR);
-      }
+    String regex = field.getText().trim();
+    try {
+      // An empty pattern matches all rows and adds no highlights
+      Pattern pattern = Pattern.compile(regex);
+      sorter.setRowFilter(RowFilter.regexFilter(regex));
+      renderer.setPattern(pattern);
+    } catch (PatternSyntaxException ex) {
+      // Keep the rows and highlights of the last valid pattern
+      field.setBackground(WARNING_COLOR);
     }
   }
 
@@ -115,16 +114,11 @@ public final class MainPanel extends JPanel {
 
 class HighlightTableCellRenderer extends JTextField implements TableCellRenderer {
   private static final Color SELECTION_BGC = new Color(0xDC_F0_FF);
-  private String pattern = "";
-  private String prev;
+  private static final HighlightPainter HIGHLIGHT = new DefaultHighlightPainter(Color.YELLOW);
+  private Pattern pattern = Pattern.compile("");
 
-  public boolean updatePattern(String str) {
-    boolean update = !Objects.equals(str, pattern);
-    if (update) {
-      prev = pattern;
-      pattern = str;
-    }
-    return update;
+  public void setPattern(Pattern newPattern) {
+    pattern = newPattern;
   }
 
   @Override public void updateUI() {
@@ -142,20 +136,19 @@ class HighlightTableCellRenderer extends JTextField implements TableCellRenderer
     highlighter.removeAllHighlights();
     setText(txt);
     setBackground(isSelected ? SELECTION_BGC : Color.WHITE);
-    if (Objects.nonNull(pattern) && !pattern.isEmpty() && !Objects.equals(pattern, prev)) {
-      Matcher matcher = Pattern.compile(pattern).matcher(txt);
-      HighlightPainter highlightPainter = new DefaultHighlightPainter(Color.YELLOW);
-      int pos = 0;
-      while (matcher.find(pos) && !matcher.group().isEmpty()) {
-        int start = matcher.start();
-        int end = matcher.end();
-        try {
-          highlighter.addHighlight(start, end, highlightPainter);
-        } catch (BadLocationException | PatternSyntaxException ex) {
-          UIManager.getLookAndFeel().provideErrorFeedback(this);
+    Matcher matcher = pattern.matcher(txt);
+    try {
+      while (matcher.find()) {
+        // Skip empty matches (e.g. "a*"), Matcher#find() advances past them by itself
+        if (matcher.end() > matcher.start()) {
+          highlighter.addHighlight(matcher.start(), matcher.end(), HIGHLIGHT);
         }
-        pos = end;
       }
+    } catch (BadLocationException ex) {
+      // should never happen
+      RuntimeException wrap = new StringIndexOutOfBoundsException(ex.offsetRequested());
+      wrap.initCause(ex);
+      throw wrap;
     }
     return this;
   }

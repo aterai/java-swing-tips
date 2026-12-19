@@ -75,16 +75,15 @@ public final class MainPanel extends JPanel {
 
   public void fireDocumentChangeEvent() {
     field.setBackground(Color.WHITE);
-    String pattern = field.getText().trim();
-    if (pattern.isEmpty()) {
-      sorter.setRowFilter(null);
-      renderer.updatePattern("");
-    } else if (renderer.updatePattern(pattern)) {
-      try {
-        sorter.setRowFilter(RowFilter.regexFilter(pattern));
-      } catch (PatternSyntaxException ex) {
-        field.setBackground(WARNING_COLOR);
-      }
+    String regex = field.getText().trim();
+    try {
+      // An empty pattern matches all rows and adds no highlights
+      Pattern pattern = Pattern.compile(regex);
+      sorter.setRowFilter(RowFilter.regexFilter(regex));
+      renderer.setPattern(pattern);
+    } catch (PatternSyntaxException ex) {
+      // Keep the rows and highlights of the last valid pattern
+      field.setBackground(WARNING_COLOR);
     }
   }
 
@@ -111,37 +110,35 @@ public final class MainPanel extends JPanel {
 }
 
 class HighlightTableCellRenderer extends DefaultTableCellRenderer {
-  private String pattern = "";
-  private String prev;
+  private Pattern pattern = Pattern.compile("");
 
-  public boolean updatePattern(String str) {
-    boolean update = !Objects.equals(str, pattern);
-    if (update) {
-      prev = pattern;
-      pattern = str;
-    }
-    return update;
+  public void setPattern(Pattern newPattern) {
+    pattern = newPattern;
   }
 
   @Override public Component getTableCellRendererComponent(JTable table, Object value, boolean isSelected, boolean hasFocus, int row, int column) {
-    String txt = Objects.toString(value, "");
-    if (!pattern.isEmpty() && !Objects.equals(pattern, prev)) {
-      Matcher matcher = Pattern.compile(pattern).matcher(txt);
-      int pos = 0;
-      StringBuilder buf = new StringBuilder(100);
-      buf.append("<html>");
-      while (matcher.find(pos) && !matcher.group().isEmpty()) {
-        int start = matcher.start();
-        int end = matcher.end();
+    String txt = highlight(Objects.toString(value, ""));
+    return super.getTableCellRendererComponent(table, txt, isSelected, hasFocus, row, column);
+  }
+
+  private String highlight(String txt) {
+    Matcher matcher = pattern.matcher(txt);
+    StringBuilder buf = new StringBuilder(100);
+    buf.append("<html>");
+    int pos = 0;
+    while (matcher.find()) {
+      int start = matcher.start();
+      int end = matcher.end();
+      // Skip empty matches (e.g. "a*"), Matcher#find() advances past them by itself
+      if (end > start) {
         buf.append(txt, pos, start)
             .append("<span style='color:#000000; background-color:#FFFF00'>")
             .append(txt, start, end)
             .append("</span>");
         pos = end;
       }
-      buf.append(txt.substring(pos));
-      txt = buf.toString();
     }
-    return super.getTableCellRendererComponent(table, txt, isSelected, hasFocus, row, column);
+    // Return the original text if there is nothing to highlight
+    return pos > 0 ? buf.append(txt.substring(pos)).toString() : txt;
   }
 }

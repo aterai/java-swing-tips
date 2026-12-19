@@ -15,6 +15,7 @@ import java.util.Optional;
 import java.util.logging.Logger;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.regex.PatternSyntaxException;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import javax.swing.*;
@@ -59,14 +60,18 @@ public final class MainPanel extends JPanel {
     JRadioButton r1 = new JRadioButton("RowFilter.regexFilter");
     r1.addItemListener(e -> {
       if (e.getStateChange() == ItemEvent.SELECTED) {
-        sorter.setRowFilter(RowFilter.regexFilter(field.getText()));
+        sorter.setRowFilter(PatternUtils.getPattern(field, log)
+            .map(p -> RowFilter.<TableModel, Integer>regexFilter(p.pattern()))
+            .orElse(null));
       }
     });
 
     JRadioButton r2 = new JRadioButton("new RowFilter()");
     r2.addItemListener(e -> {
       if (e.getStateChange() == ItemEvent.SELECTED) {
-        sorter.setRowFilter(new RegexDateFilter(Pattern.compile(field.getText())));
+        sorter.setRowFilter(PatternUtils.getPattern(field, log)
+            .map(RegexDateFilter::new)
+            .orElse(null));
       }
     });
 
@@ -174,6 +179,24 @@ public final class MainPanel extends JPanel {
     frame.pack();
     frame.setLocationRelativeTo(null);
     frame.setVisible(true);
+  }
+}
+
+final class PatternUtils {
+  private PatternUtils() {
+    /* Utility class */
+  }
+
+  // Returns empty if the input is not a valid regular expression, so that all rows are shown
+  public static Optional<Pattern> getPattern(JTextField field, JTextArea log) {
+    Optional<Pattern> pattern = Optional.empty();
+    try {
+      pattern = Optional.of(Pattern.compile(field.getText()));
+    } catch (PatternSyntaxException ex) {
+      UIManager.getLookAndFeel().provideErrorFeedback(field);
+      log.append(ex.getMessage() + "\n");
+    }
+    return pattern;
   }
 }
 
