@@ -18,41 +18,37 @@ public final class MainPanel extends JPanel {
     box.setBorder(BorderFactory.createEmptyBorder(16, 8, 16, 8));
     box.add(spinner);
 
-    JMenuBar mb = new JMenuBar();
-    mb.add(LookAndFeelUtils.createLookAndFeelMenu());
-    mb.add(makeCheckBox());
-    EventQueue.invokeLater(() -> getRootPane().setJMenuBar(mb));
+    JMenuBar menuBar = new JMenuBar();
+    menuBar.add(LookAndFeelUtils.createLookAndFeelMenu());
+    menuBar.add(createCheckBox());
+    EventQueue.invokeLater(() -> getRootPane().setJMenuBar(menuBar));
 
     add(box, BorderLayout.NORTH);
     add(new JScrollPane(info));
     setPreferredSize(new Dimension(320, 240));
   }
 
-  private Component makeCheckBox() {
+  private JCheckBox createCheckBox() {
     String key = "Spinner.editorBorderPainted";
     JCheckBox check = new JCheckBox(key) {
       @Override public void updateUI() {
         super.updateUI();
-        UIDefaults def = UIManager.getLookAndFeelDefaults();
-        boolean b = def.getBoolean(key);
-        Object o = def.get(key);
-        String lnf = UIManager.getLookAndFeel().getClass().getName();
-        String name = lnf.substring(lnf.lastIndexOf('.') + 1);
-        info.append(String.format("%s: %s=%s%n", name, key, o == null ? null : b));
-        setSelected(b);
-        UIManager.put(key, b);
+        // UIManager.put(...) is kept across LookAndFeel changes,
+        // so reset the value to the default of the current LookAndFeel
+        Object value = UIManager.getLookAndFeelDefaults().get(key);
+        boolean painted = Boolean.TRUE.equals(value);
+        String name = UIManager.getLookAndFeel().getClass().getSimpleName();
+        info.append(String.format("%s: %s=%s%n", name, key, value));
+        setSelected(painted);
+        UIManager.put(key, painted);
         SwingUtilities.updateComponentTreeUI(spinner);
       }
     };
     check.addActionListener(e -> {
-      JCheckBox src = (JCheckBox) e.getSource();
-      UIManager.put(key, src.isSelected());
+      UIManager.put(key, check.isSelected());
       SwingUtilities.updateComponentTreeUI(spinner);
     });
     check.setOpaque(false);
-    // Box box = Box.createHorizontalBox();
-    // box.add(Box.createHorizontalGlue());
-    // box.add(check);
     return check;
   }
 
@@ -89,7 +85,7 @@ final class LookAndFeelUtils {
     JMenu menu = new JMenu("LookAndFeel");
     ButtonGroup buttonGroup = new ButtonGroup();
     for (UIManager.LookAndFeelInfo info : UIManager.getInstalledLookAndFeels()) {
-      AbstractButton b = makeButton(info);
+      AbstractButton b = createButton(info);
       initLookAndFeelAction(info, b);
       menu.add(b);
       buttonGroup.add(b);
@@ -97,7 +93,7 @@ final class LookAndFeelUtils {
     return menu;
   }
 
-  private static AbstractButton makeButton(UIManager.LookAndFeelInfo info) {
+  private static AbstractButton createButton(UIManager.LookAndFeelInfo info) {
     boolean selected = info.getClassName().equals(lookAndFeel);
     return new JRadioButtonMenuItem(info.getName(), selected);
   }
