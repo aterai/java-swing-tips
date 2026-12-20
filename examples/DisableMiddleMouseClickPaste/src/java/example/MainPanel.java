@@ -15,24 +15,23 @@ import javax.swing.text.DefaultCaret;
 public final class MainPanel extends JPanel {
   private MainPanel() {
     super(new GridLayout(2, 1));
-    String txt = "The quick brown fox jumps over the lazy dog.";
-    String repeat = String.join("\n", Collections.nCopies(3, txt));
-    String txt1 = "Default:";
-    JTextArea textArea1 = new JTextArea(txt1 + "\n" + repeat);
-    String txt2 = "Disable middle mouseClicked paste:";
-    JTextArea textArea2 = new JTextArea(txt2 + "\n" + repeat) {
+    String line = "The quick brown fox jumps over the lazy dog.";
+    String text = String.join("\n", Collections.nCopies(3, line));
+    JTextArea defaultArea = new JTextArea("Default:\n" + text);
+    JTextArea disabledArea = new JTextArea("Disable middle-click paste:\n" + text) {
       @Override public void updateUI() {
+        // Remove the custom caret so that the new LookAndFeel installs its default caret
         setCaret(null);
         super.updateUI();
-        Caret oldCaret = getCaret();
-        int blinkRate = oldCaret.getBlinkRate();
+        // Reuse the blink rate of the LookAndFeel default caret
+        int blinkRate = getCaret().getBlinkRate();
         Caret caret = new DisableMiddleClickPasteCaret();
         caret.setBlinkRate(blinkRate);
         setCaret(caret);
       }
     };
-    add(new JScrollPane(textArea1));
-    add(new JScrollPane(textArea2));
+    add(new JScrollPane(defaultArea));
+    add(new JScrollPane(disabledArea));
     setPreferredSize(new Dimension(320, 240));
   }
 
@@ -60,10 +59,10 @@ public final class MainPanel extends JPanel {
 
 class DisableMiddleClickPasteCaret extends DefaultCaret {
   @Override public void mouseClicked(MouseEvent e) {
-    // System.out.println(e);
-    if (SwingUtilities.isMiddleMouseButton(e)) {
-      e.consume();
+    // DefaultCaret#mouseClicked(...) pastes the system selection on a middle button click,
+    // so skip it for the middle button only (the event is not consumed for other listeners)
+    if (!SwingUtilities.isMiddleMouseButton(e)) {
+      super.mouseClicked(e);
     }
-    super.mouseClicked(e);
   }
 }
