@@ -14,26 +14,26 @@ import javax.swing.table.TableModel;
 public final class MainPanel extends JPanel {
   private MainPanel() {
     super(new BorderLayout());
-    JTable table = new JTable(makeModel());
+    JTable table = new JTable(createModel());
     table.setAutoCreateRowSorter(true);
+    // The footer shares the TableColumnModel with the header,
+    // so column moves and width changes in the header are synchronized
     JTableHeader footer = new JTableHeader(table.getColumnModel());
+    // Setting the parent JTable enables sorting by clicking a footer column
     footer.setTable(table);
-    // footer.setResizingAllowed(true);
-    // table.setTableHeader(footer);
-    JScrollPane south = new JScrollPane();
-    JViewport vp = new JViewport();
-    vp.setView(footer);
-    south.setColumnHeader(vp);
+    // Wrap the footer in a JScrollPane column header to draw it with the same
+    // look as the table header (the empty viewport has zero preferred height)
+    JScrollPane footerScroll = new JScrollPane();
+    footerScroll.setColumnHeaderView(footer);
     JPanel p = new JPanel(new BorderLayout());
     p.setBorder(BorderFactory.createEmptyBorder(5, 5, 5, 5));
     p.add(new JScrollPane(table));
-    p.add(south, BorderLayout.SOUTH);
-    // p.add(footer, BorderLayout.SOUTH);
+    p.add(footerScroll, BorderLayout.SOUTH);
     add(p);
     setPreferredSize(new Dimension(320, 240));
   }
 
-  private static TableModel makeModel() {
+  private static TableModel createModel() {
     String[] columnNames = {"String", "Integer", "Boolean"};
     Object[][] data = {
         {"aaa", 12, true}, {"bbb", 5, false}, {"CCC", 92, true}, {"DDD", 0, false},
