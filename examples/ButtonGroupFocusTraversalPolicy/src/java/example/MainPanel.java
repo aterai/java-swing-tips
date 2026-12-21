@@ -17,25 +17,23 @@ public final class MainPanel extends JPanel {
     box.add(new JTextField("Another focusable component"));
     box.add(Box.createVerticalStrut(5));
     ButtonGroup bg1 = new ButtonGroup();
-    box.add(makeButtonGroupPanel("Default", bg1));
+    box.add(createButtonGroupPanel("Default", bg1));
     box.add(Box.createVerticalStrut(5));
 
     ButtonGroup bg2 = new ButtonGroup();
-    Container buttons = makeButtonGroupPanel("FocusTraversalPolicy", bg2);
+    Container buttons = createButtonGroupPanel("FocusTraversalPolicy", bg2);
     buttons.setFocusTraversalPolicyProvider(true);
     buttons.setFocusTraversalPolicy(new LayoutFocusTraversalPolicy() {
       @Override public Component getDefaultComponent(Container focusCycleRoot) {
         ButtonModel selection = bg2.getSelection();
-        // for (Component c : focusCycleRoot.getComponents()) {
-        //   JRadioButton r = (JRadioButton) c;
-        //   if (r.getModel().equals(selection)) {
-        //     return r;
-        //   }
-        // }
-        // return super.getDefaultComponent(focusCycleRoot);
+        // Return the selected JRadioButton if it can receive the focus,
+        // otherwise fall back to the default component of the layout.
         return Stream.of(focusCycleRoot.getComponents())
-            .filter(c -> ((JRadioButton) c).getModel().equals(selection))
-            .findFirst().orElse(super.getDefaultComponent(focusCycleRoot));
+            .filter(c -> c instanceof AbstractButton
+                && ((AbstractButton) c).getModel().equals(selection)
+                && accept(c))
+            .findFirst()
+            .orElseGet(() -> super.getDefaultComponent(focusCycleRoot));
       }
     });
     box.add(buttons);
@@ -47,20 +45,20 @@ public final class MainPanel extends JPanel {
       bg2.clearSelection();
     });
 
-    Box b = Box.createHorizontalBox();
-    b.add(Box.createHorizontalGlue());
-    b.add(clear);
-    box.add(b);
+    Box footer = Box.createHorizontalBox();
+    footer.add(Box.createHorizontalGlue());
+    footer.add(clear);
+    box.add(footer);
     add(box, BorderLayout.NORTH);
     setPreferredSize(new Dimension(320, 240));
   }
 
-  private static Container makeButtonGroupPanel(String title, ButtonGroup bg) {
+  private static Container createButtonGroupPanel(String title, ButtonGroup bg) {
     JPanel p = new JPanel();
-    Stream.of("aaa", "bbb", "ccc", "ddd", "eee").forEach(s -> {
-      JRadioButton rb = new JRadioButton(s, "ccc".equals(s));
-      bg.add(rb);
-      p.add(rb);
+    Stream.of("aaa", "bbb", "ccc", "ddd", "eee").forEach(text -> {
+      JRadioButton radio = new JRadioButton(text, "ccc".equals(text));
+      bg.add(radio);
+      p.add(radio);
     });
     p.setBorder(BorderFactory.createTitledBorder(title));
     return p;
