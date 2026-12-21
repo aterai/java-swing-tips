@@ -39,20 +39,22 @@ public final class MainPanel extends JPanel {
         setFocusPainted(false);
       }
 
-      @Override public Dimension getMinimumSize() {
+      // Stretch the JCheckBox to the full width of the JPopupMenu (BoxLayout)
+      // so that clicking on the blank area to the right of the text also toggles it
+      @Override public Dimension getMaximumSize() {
         Dimension d = getPreferredSize();
         d.width = Short.MAX_VALUE;
         return d;
       }
     });
-    popup.add(makeStayOpenCheckBoxMenuItem("JMenuItem + JCheckBox"));
+    popup.add(createStayOpenCheckBoxMenuItem("JMenuItem + JCheckBox"));
     popup.add(new JCheckBoxMenuItem("JCheckBoxMenuItem"));
     popup.add(new JCheckBoxMenuItem("keeping open #1")).addActionListener(e -> {
-      // System.out.println("ActionListener");
+      // Reopen the JPopupMenu that was closed by the click
       Component src = (Component) e.getSource();
-      Container c = SwingUtilities.getAncestorOfClass(JPopupMenu.class, src);
-      if (c instanceof JPopupMenu) {
-        c.setVisible(true);
+      Container popupMenu = SwingUtilities.getAncestorOfClass(JPopupMenu.class, src);
+      if (popupMenu != null) {
+        popupMenu.setVisible(true);
       }
     });
     popup.add(new JCheckBoxMenuItem("keeping open #2") {
@@ -61,8 +63,8 @@ public final class MainPanel extends JPanel {
         setUI(new BasicCheckBoxMenuItemUI() {
           // https://stackoverflow.com/questions/3759379/how-to-prevent-jpopupmenu-disappearing-when-checking-checkboxes-in-it
           @Override protected void doClick(MenuSelectionManager msm) {
-            // super.doClick(msm);
-            // System.out.println("MenuSelectionManager: doClick");
+            // Do not call super.doClick(msm), which clears the selected path
+            // and closes the JPopupMenu, and only toggle the check state
             menuItem.doClick(0);
           }
         });
@@ -75,7 +77,7 @@ public final class MainPanel extends JPanel {
     setPreferredSize(new Dimension(320, 240));
   }
 
-  private static JMenuItem makeStayOpenCheckBoxMenuItem(String title) {
+  private static JMenuItem createStayOpenCheckBoxMenuItem(String title) {
     JMenuItem mi = new JMenuItem(" ");
     mi.setLayout(new BorderLayout());
     mi.add(new JCheckBox(title) {
@@ -119,8 +121,8 @@ public final class MainPanel extends JPanel {
 class DispatchParentHandler extends MouseInputAdapter {
   private void dispatchEvent(MouseEvent e) {
     Component src = e.getComponent();
-    Container tgt = SwingUtilities.getUnwrappedParent(src);
-    tgt.dispatchEvent(SwingUtilities.convertMouseEvent(src, e, tgt));
+    Container parent = SwingUtilities.getUnwrappedParent(src);
+    parent.dispatchEvent(SwingUtilities.convertMouseEvent(src, e, parent));
   }
 
   @Override public void mouseEntered(MouseEvent e) {
