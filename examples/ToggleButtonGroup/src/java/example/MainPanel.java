@@ -5,6 +5,7 @@
 package example;
 
 import java.awt.*;
+import java.util.Objects;
 import java.util.logging.Logger;
 import java.util.stream.Stream;
 import javax.swing.*;
@@ -15,22 +16,22 @@ public final class MainPanel extends JPanel {
     Box box = Box.createVerticalBox();
     box.add(Box.createVerticalStrut(5));
     String title1 = "Default ButtonGroup";
-    box.add(makeTitledPanel(title1, new ButtonGroup()));
+    box.add(createTitledPanel(title1, new ButtonGroup()));
     box.add(Box.createVerticalStrut(5));
     String title2 = "Custom ButtonGroup(clears the selection)";
-    box.add(makeTitledPanel(title2, new ToggleButtonGroup()));
+    box.add(createTitledPanel(title2, new ToggleButtonGroup()));
     box.add(Box.createVerticalGlue());
     add(box);
     setBorder(BorderFactory.createEmptyBorder(5, 5, 5, 5));
     setPreferredSize(new Dimension(320, 240));
   }
 
-  private static Component makeTitledPanel(String title, ButtonGroup bg) {
+  private static Component createTitledPanel(String title, ButtonGroup group) {
     JPanel p = new JPanel();
     p.setBorder(BorderFactory.createTitledBorder(title));
-    Stream.of("aaa", "bbb", "ccc").map(JToggleButton::new).forEach(r -> {
-      p.add(r);
-      bg.add(r);
+    Stream.of("aaa", "bbb", "ccc").map(JToggleButton::new).forEach(button -> {
+      p.add(button);
+      group.add(button);
     });
     return p;
   }
@@ -58,14 +59,15 @@ public final class MainPanel extends JPanel {
 }
 
 class ToggleButtonGroup extends ButtonGroup {
-  private ButtonModel prevModel;
-
-  @Override public void setSelected(ButtonModel m, boolean b) {
-    if (m.equals(prevModel)) {
+  @Override public void setSelected(ButtonModel model, boolean selected) {
+    if (selected) {
+      super.setSelected(model, true);
+    } else if (Objects.equals(model, getSelection())) {
+      // Clicking the selected toggle button requests deselection (selected == false),
+      // which the default ButtonGroup ignores, so clear the selection of the group.
+      // The nested setSelected(model, false) call from clearSelection() is a no-op
+      // because the selection of the group has already been set to null.
       clearSelection();
-    } else {
-      super.setSelected(m, b);
     }
-    prevModel = getSelection();
   }
 }
