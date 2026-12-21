@@ -9,6 +9,7 @@ import java.util.logging.Logger;
 import javax.swing.*;
 import javax.swing.table.DefaultTableModel;
 import javax.swing.table.JTableHeader;
+import javax.swing.table.TableCellRenderer;
 import javax.swing.table.TableModel;
 
 public final class MainPanel extends JPanel {
@@ -21,6 +22,16 @@ public final class MainPanel extends JPanel {
     JTableHeader footer = new JTableHeader(table.getColumnModel());
     // Setting the parent JTable enables sorting by clicking a footer column
     footer.setTable(table);
+    // WindowsTableHeaderUI replaces a UIResource default renderer with its
+    // XPDefaultRenderer, which overwrites the UI's header field with
+    // table.getTableHeader(). The footer UI would then fail to uninstall its
+    // mouse listener on a LookAndFeel change, and the duplicated listeners
+    // would move a dragged column twice. A non-UIResource renderer that
+    // delegates to the table header's renderer avoids this.
+    footer.setDefaultRenderer((t, value, isSelected, hasFocus, row, column) -> {
+      TableCellRenderer r = table.getTableHeader().getDefaultRenderer();
+      return r.getTableCellRendererComponent(t, value, isSelected, hasFocus, row, column);
+    });
     // Wrap the footer in a JScrollPane column header to draw it with the same
     // look as the table header (the empty viewport has zero preferred height)
     JScrollPane footerScroll = new JScrollPane();
