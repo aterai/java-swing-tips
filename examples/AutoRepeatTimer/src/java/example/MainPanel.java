@@ -33,25 +33,25 @@ public final class MainPanel extends JPanel {
 
     Box box = Box.createHorizontalBox();
     box.add(Box.createHorizontalGlue());
-    box.add(makeButton(-5, field));
-    box.add(makeButton(-1, field));
+    box.add(createButton(-5, field));
+    box.add(createButton(-1, field));
     box.add(field);
-    box.add(makeButton(+1, field));
-    box.add(makeButton(+5, field));
+    box.add(createButton(+1, field));
+    box.add(createButton(+5, field));
     box.add(Box.createHorizontalGlue());
 
     add(box);
     setPreferredSize(new Dimension(320, 240));
   }
 
-  private static JButton makeButton(int extent, JTextField view) {
-    String title = String.format("%+d", extent);
+  private static JButton createButton(int step, JTextField view) {
+    String title = String.format("%+d", step);
     JButton button = new JButton(title) {
       @Override public Dimension getMaximumSize() {
         return new Dimension(50, 50);
       }
     };
-    AutoRepeatHandler handler = new AutoRepeatHandler(extent, view);
+    AutoRepeatHandler handler = new AutoRepeatHandler(step, view);
     button.addActionListener(handler);
     button.addMouseListener(handler);
     return button;
@@ -81,47 +81,46 @@ public final class MainPanel extends JPanel {
 
 class AutoRepeatHandler extends MouseAdapter implements ActionListener {
   private final Timer autoRepeatTimer;
-  private final BigInteger extent;
+  private final BigInteger step;
   private final JTextComponent view;
-  private JButton arrowButton;
+  private AbstractButton pressedButton;
 
-  protected AutoRepeatHandler(int extent, JTextComponent view) {
+  protected AutoRepeatHandler(int step, JTextComponent view) {
     super();
-    this.extent = BigInteger.valueOf(extent);
+    this.step = BigInteger.valueOf(step);
     this.view = view;
     autoRepeatTimer = new Timer(60, this);
     autoRepeatTimer.setInitialDelay(300);
   }
 
   @Override public void actionPerformed(ActionEvent e) {
-    Object o = e.getSource();
-    if (o instanceof Timer) {
-      boolean released = Objects.nonNull(arrowButton) && !arrowButton.getModel().isPressed();
-      if (released && autoRepeatTimer.isRunning()) {
-        autoRepeatTimer.stop();
-        // arrowButton = null;
-      }
-    } else if (o instanceof JButton) {
-      arrowButton = (JButton) o;
+    if (e.getSource() instanceof Timer && isReleased()) {
+      // The button has already been released: stop repeating without updating the value
+      autoRepeatTimer.stop();
+      return;
     }
     BigInteger i = new BigInteger(view.getText());
-    view.setText(i.add(extent).toString());
+    view.setText(i.add(step).toString());
+  }
+
+  private boolean isReleased() {
+    return Objects.isNull(pressedButton) || !pressedButton.getModel().isPressed();
   }
 
   @Override public void mousePressed(MouseEvent e) {
-    if (SwingUtilities.isLeftMouseButton(e) && e.getComponent().isEnabled()) {
+    Component c = e.getComponent();
+    boolean pressed = SwingUtilities.isLeftMouseButton(e) && c.isEnabled();
+    if (pressed && c instanceof AbstractButton) {
+      pressedButton = (AbstractButton) c;
       autoRepeatTimer.start();
     }
   }
 
   @Override public void mouseReleased(MouseEvent e) {
     autoRepeatTimer.stop();
-    // arrowButton = null;
   }
 
   @Override public void mouseExited(MouseEvent e) {
-    if (autoRepeatTimer.isRunning()) {
-      autoRepeatTimer.stop();
-    }
+    autoRepeatTimer.stop();
   }
 }
