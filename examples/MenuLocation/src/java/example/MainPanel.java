@@ -24,60 +24,64 @@ public final class MainPanel extends JPanel {
   }
 
   private static JMenuBar createMenuBar() {
-    JMenuBar mb = new JMenuBar();
-    JMenu m1 = createMenu("File");
-    mb.add(m1);
-    mb.add(Box.createHorizontalGlue());
-    JMenu m2 = createMenu("☰"); // \u2630
-    mb.add(m2);
-    return mb;
+    JMenuBar menuBar = new JMenuBar();
+    menuBar.add(createMenu("File"));
+    menuBar.add(Box.createHorizontalGlue());
+    menuBar.add(createMenu("☰")); // \u2630
+    return menuBar;
   }
 
-  private static JMenu createMenu(String key) {
-    JMenu menu = new JMenu(key) {
+  private static JMenu createMenu(String title) {
+    JMenu menu = new JMenu(title) {
       @Override public void setPopupMenuVisible(boolean b) {
-        if (isTopLevelMenu()) {
+        if (b && isTopLevelMenu()) {
           Point p = getLocation();
           Rectangle r = getRootPane().getBounds();
-          Dimension d1 = getPopupMenu().getPreferredSize();
-          if (p.x + d1.width > r.width) {
-            Dimension d2 = getPreferredSize();
-            setMenuLocation(d2.width - d1.width, d2.height);
-          }
+          Dimension popupSize = getPopupMenu().getPreferredSize();
+          Dimension menuSize = getSize();
+          // The custom menu location cannot be cleared once it is set,
+          // so it must also be reset to the default position (left-aligned)
+          // when the JPopupMenu fits within the parent window.
+          boolean overflow = p.x + popupSize.width > r.width;
+          int x = overflow ? menuSize.width - popupSize.width : 0;
+          setMenuLocation(x, menuSize.height);
         }
         super.setPopupMenuVisible(b);
       }
     };
     menu.add(Box.createHorizontalStrut(200));
 
-    JMenu sub = createTitledMenu("Bookmarks");
-    sub.add("Item 1");
-    sub.add("Item 2");
-    sub.add(Box.createHorizontalStrut(200));
+    JMenu bookmarks = createTitledMenu("Bookmarks");
+    bookmarks.add("Item 1");
+    bookmarks.add("Item 2");
+    bookmarks.add(Box.createHorizontalStrut(200));
+    menu.add(bookmarks);
 
-    menu.add(sub);
-
-    JMenu sub2 = new JMenu("submenuPopupOffsetX");
-
-    sub2.add("Item 3");
-    sub2.add("Item 4");
-    menu.add(sub2);
+    JMenu offsetMenu = new JMenu("submenuPopupOffsetX");
+    offsetMenu.add("Item 3");
+    offsetMenu.add("Item 4");
+    menu.add(offsetMenu);
 
     menu.add("Item 5");
     menu.add("Item 6");
 
-    JMenu sub3 = createTitledMenu("Help");
-    sub3.add("Help 1");
-    sub3.add("Help 2");
-    sub3.add("Help 3");
-    sub3.add("Help 4");
-    menu.add(sub3);
+    JMenu help = createTitledMenu("Help");
+    help.add("Help 1");
+    help.add("Help 2");
+    help.add("Help 3");
+    help.add("Help 4");
+    menu.add(help);
 
     return menu;
   }
 
   private static JMenu createTitledMenu(String title) {
     JMenu menu = new TitledMenu(title);
+    // The JPopupMenu of this menu is displayed exactly over the parent JPopupMenu.
+    // A lightweight JPopupMenu skips the overlap check when repainting
+    // (JPopupMenu#alwaysOnTop()), so the highlight of this JMenu in the parent
+    // JPopupMenu may be painted over this popup. Use a heavyweight popup instead.
+    menu.getPopupMenu().setLightWeightPopupEnabled(false);
     menu.setDelay(100_000);
     menu.addMouseListener(new MouseAdapter() {
       @Override public void mousePressed(MouseEvent e) {
