@@ -6,12 +6,9 @@ package example;
 
 import java.awt.*;
 import java.awt.image.BufferedImage;
-import java.io.File;
-import java.io.IOException;
 import java.util.Collections;
 import java.util.Objects;
 import java.util.logging.Logger;
-import javax.imageio.ImageIO;
 import javax.swing.*;
 import javax.swing.text.Element;
 import javax.swing.text.View;
@@ -20,8 +17,9 @@ import javax.swing.text.html.HTMLEditorKit;
 import javax.swing.text.html.ImageView;
 
 public final class MainPanel extends JPanel {
-  private static final String TXT = "1111111111111111111111111";
-  private static final String HTML = "<span style='background-color:red'>" + TXT + "<br/>";
+  private static final String TEXT = "1111111111111111111111111";
+  private static final String LINE = "<span style='background-color:red'>" + TEXT + "</span><br/>";
+  private static final float THUMBNAIL_SCALE = .02f;
   private final JLabel label = new JLabel("screenshot");
 
   private MainPanel() {
@@ -34,34 +32,34 @@ public final class MainPanel extends JPanel {
     // String path = "https://raw.githubusercontent.com/aterai/java-swing-tips/master/LoadsSynchronously/src/java/example/GIANT_TCR1_2013.jpg";
     ClassLoader cl = Thread.currentThread().getContextClassLoader();
     String path = Objects.toString(cl.getResource("example/GIANT_TCR1_2013.jpg"));
-    String html1 = String.join("\n", Collections.nCopies(50, HTML));
-    String html2 = String.join("\n", Collections.nCopies(3, HTML));
-
-    JTabbedPane tabs = new JTabbedPane();
-
-    String st0 = makeHtml0(path, html1, html2);
-    JEditorPane editor0 = new JEditorPane();
-    editor0.setEditorKit(new HTMLEditorKit());
-    editor0.setText(st0);
-    tabs.addTab("default", new JScrollPane(editor0));
-
-    String st1 = makeHtml1(path, html1, html2);
-    JEditorPane editor1 = new JEditorPane();
-    editor1.setEditorKit(new HTMLEditorKit());
-    editor1.setText(st1);
-    tabs.addTab("<img width='%d' ...", new JScrollPane(editor1));
+    String header = String.join("\n", Collections.nCopies(50, LINE));
+    String footer = String.join("\n", Collections.nCopies(3, LINE));
+    String html = createHtml(path, header, footer);
+    String sizedHtml = createSizedImageHtml(path, header, footer);
 
     // ImageView incorrectly calculates size when synchronously loaded - Java Bug System
     // https://bugs.openjdk.org/browse/JDK-8223384
-    JEditorPane editor2 = new JEditorPane();
-    editor2.setEditorKit(new ImageLoadSynchronouslyHtmlEditorKit());
-    tabs.addTab("LoadsSynchronously", new JScrollPane(editor2));
+    JEditorPane[] editors = {
+        createEditorPane(new HTMLEditorKit()),
+        createEditorPane(new HTMLEditorKit()),
+        createEditorPane(new ImageLoadSynchronouslyHtmlEditorKit())
+    };
+    String[] texts = {html, sizedHtml, html};
+    editors[0].setText(texts[0]);
 
+    JTabbedPane tabs = new JTabbedPane();
+    tabs.addTab("default", new JScrollPane(editors[0]));
+    tabs.addTab("<img width='%d' ...", new JScrollPane(editors[1]));
+    tabs.addTab("LoadsSynchronously", new JScrollPane(editors[2]));
     tabs.addChangeListener(e -> {
       int i = tabs.getSelectedIndex();
-      JEditorPane editor = i == 0 ? editor0 : i == 1 ? editor1 : editor2;
-      editor.setText(i == 1 ? st1 : st0);
-      EventQueue.invokeLater(() -> saveImage(editor));
+      if (i >= 0) {
+        JEditorPane editor = editors[i];
+        // Reload the HTML every time so that the images are loaded again
+        editor.setText(texts[i]);
+        // Take the screenshot after the editor has been laid out with the new text
+        EventQueue.invokeLater(() -> label.setIcon(createThumbnail(editor)));
+      }
     });
 
     add(tabs);
@@ -69,51 +67,35 @@ public final class MainPanel extends JPanel {
     setPreferredSize(new Dimension(320, 240));
   }
 
-  private static String makeHtml0(String path, String html1, String html2) {
-    String img = String.format("<p><img src='%s'></p>", path);
-    return html1 + img + html2;
+  private static JEditorPane createEditorPane(HTMLEditorKit kit) {
+    JEditorPane editor = new JEditorPane();
+    editor.setEditorKit(kit);
+    return editor;
   }
 
-  private static String makeHtml1(String path, String html1, String html2) {
+  private static String createHtml(String path, String header, String footer) {
+    String img = String.format("<p><img src='%s'></p>", path);
+    return header + img + footer;
+  }
+
+  private static String createSizedImageHtml(String path, String header, String footer) {
+    // The actual size of the GIANT_TCR1_2013.jpg image
     int w = 2048;
     int h = 1360;
-    // Image image = Toolkit.getDefaultToolkit().createImage(path);
-    // MediaTracker tracker = new MediaTracker((Container) this);
-    // tracker.addImage(image, 0);
-    // try {
-    //   tracker.waitForID(0);
-    // } catch (InterruptedException ex) {
-    //   ex.printStackTrace();
-    // } finally {
-    //   if (!tracker.isErrorID(0)) {
-    //     w = image.getWidth(this);
-    //     h = image.getHeight(this);
-    //   }
-    //   tracker.removeImage(image);
-    // }
     String img = String.format("<p><img src='%s' width='%d' height='%d'></p>", path, w, h);
-    return html1 + img + html2;
+    return header + img + footer;
   }
 
-  private void saveImage(JComponent c) {
-    float s = .02f;
-    int w = Math.round(c.getWidth() * s);
-    int h = Math.round(c.getHeight() * s);
+  private static Icon createThumbnail(JComponent c) {
+    // Avoid IllegalArgumentException from BufferedImage when the scaled size is 0
+    int w = Math.max(1, Math.round(c.getWidth() * THUMBNAIL_SCALE));
+    int h = Math.max(1, Math.round(c.getHeight() * THUMBNAIL_SCALE));
     BufferedImage image = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
     Graphics2D g2 = image.createGraphics();
-    g2.scale(s, s);
+    g2.scale(THUMBNAIL_SCALE, THUMBNAIL_SCALE);
     c.print(g2);
     g2.dispose();
-    try {
-      File tmp = File.createTempFile("jst_tmp", ".jpg");
-      tmp.deleteOnExit();
-      ImageIO.write(image, "jpeg", tmp);
-      label.setIcon(new ImageIcon(tmp.getAbsolutePath()));
-    } catch (IOException ex) {
-      Logger.getGlobal().severe(ex::getMessage);
-      label.setIcon(null);
-      UIManager.getLookAndFeel().provideErrorFeedback(c);
-    }
+    return new ImageIcon(image);
   }
 
   public static void main(String[] args) {
@@ -152,7 +134,7 @@ class ImageLoadSynchronouslyHtmlEditorKit extends HTMLEditorKit {
   }
 
   // @Override public Document createDefaultDocument() {
-  //   Document doc = super.createDefaultDocument ();
+  //   Document doc = super.createDefaultDocument();
   //   ((HTMLDocument) doc).setAsynchronousLoadPriority(-1);
   //   return doc;
   // }
