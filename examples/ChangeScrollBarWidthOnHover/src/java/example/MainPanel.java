@@ -17,9 +17,9 @@ import javax.swing.plaf.LayerUI;
 import javax.swing.plaf.basic.BasicScrollBarUI;
 
 public final class MainPanel extends JPanel {
-  private final JPanel scrollBar = new JPanel();
-  private final Timer expand = new Timer(10, e -> scrollBar.revalidate());
-  private final Timer collapse = new Timer(10, e -> scrollBar.revalidate());
+  private final JPanel scrollBarPanel = new JPanel();
+  private final Timer animator = new Timer(10, e -> scrollBarPanel.revalidate());
+  private boolean willExpand;
 
   private MainPanel() {
     super(new GridLayout(1, 2));
@@ -33,13 +33,20 @@ public final class MainPanel extends JPanel {
     JScrollPane scroll = new JScrollPane(createList());
     scroll.setHorizontalScrollBarPolicy(ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
 
-    scrollBar.setLayout(new ScrollBarLayout());
-    scrollBar.add(scroll.getVerticalScrollBar());
+    scrollBarPanel.setLayout(new ScrollBarLayout());
+    scrollBarPanel.add(scroll.getVerticalScrollBar());
 
     JPanel wrap = new JPanel(new BorderLayout());
-    wrap.add(scrollBar, BorderLayout.EAST);
+    wrap.add(scrollBarPanel, BorderLayout.EAST);
     wrap.add(scroll);
     return new JLayer<>(wrap, new AnimatedScrollBarLayerUI());
+  }
+
+  private void startAnimation(boolean expand, int initialDelay) {
+    willExpand = expand;
+    animator.setInitialDelay(initialDelay);
+    // restart() also cancels a pending animation in the opposite direction
+    animator.restart();
   }
 
   private final class ScrollBarLayout extends BorderLayout {
@@ -48,18 +55,12 @@ public final class MainPanel extends JPanel {
 
     @Override public Dimension preferredLayoutSize(Container target) {
       Dimension ps = super.preferredLayoutSize(target);
-      int barInitWidth = ps.width;
-      if (expand.isRunning() && scrollBar.getWidth() < barInitWidth) {
-        controlsWidth += 1;
-        if (controlsWidth >= barInitWidth) {
-          controlsWidth = barInitWidth;
-          expand.stop();
-        }
-      } else if (collapse.isRunning() && scrollBar.getWidth() > MIN_WIDTH) {
-        controlsWidth -= 1;
-        if (controlsWidth <= MIN_WIDTH) {
-          controlsWidth = MIN_WIDTH;
-          collapse.stop();
+      if (animator.isRunning()) {
+        int targetWidth = willExpand ? ps.width : MIN_WIDTH;
+        // move one pixel toward the target width, and stop once it is reached
+        controlsWidth += Integer.signum(targetWidth - controlsWidth);
+        if (controlsWidth == targetWidth) {
+          animator.stop();
         }
       }
       ps.width = controlsWidth;
@@ -67,20 +68,49 @@ public final class MainPanel extends JPanel {
     }
   }
 
-  private final class AnimatedScrollBarLayerUI extends BaseScrollBarLayerUI {
+  private final class AnimatedScrollBarLayerUI extends LayerUI<JPanel> {
+    private static final int COLLAPSE_DELAY = 500;
+    private boolean dragging;
+
+    @Override public void installUI(JComponent c) {
+      super.installUI(c);
+      if (c instanceof JLayer) {
+        ((JLayer<?>) c).setLayerEventMask(
+            AWTEvent.MOUSE_EVENT_MASK | AWTEvent.MOUSE_MOTION_EVENT_MASK);
+      }
+    }
+
+    @Override public void uninstallUI(JComponent c) {
+      if (c instanceof JLayer) {
+        ((JLayer<?>) c).setLayerEventMask(0);
+      }
+      super.uninstallUI(c);
+    }
+
+    @Override protected void processMouseMotionEvent(MouseEvent e, JLayer<? extends JPanel> l) {
+      if (e.getID() == MouseEvent.MOUSE_DRAGGED && getScrollBar(e.getComponent()) != null) {
+        dragging = true;
+      }
+    }
+
     @Override protected void processMouseEvent(MouseEvent e, JLayer<? extends JPanel> l) {
       Component c = e.getComponent();
-      if (c instanceof JScrollBar) {
+      // The arrow buttons are also treated as a part of the JScrollBar
+      JScrollBar bar = getScrollBar(c);
+      if (bar != null) {
         switch (e.getID()) {
           case MouseEvent.MOUSE_ENTERED:
-            expandStart(isDragging());
+            if (!dragging) {
+              startAnimation(true, 0);
+            }
             break;
           case MouseEvent.MOUSE_EXITED:
-            collapseStart(isDragging());
+            if (!dragging) {
+              startAnimation(false, COLLAPSE_DELAY);
+            }
             break;
           case MouseEvent.MOUSE_RELEASED:
-            setDragging(false);
-            collapseStart(!c.getBounds().contains(e.getPoint()));
+            mouseReleased(bar, SwingUtilities.convertPoint(c, e.getPoint(), bar));
             break;
           default:
             break;
@@ -89,18 +119,18 @@ public final class MainPanel extends JPanel {
       }
     }
 
-    private void expandStart(boolean dragging) {
-      if (!expand.isRunning() && !dragging) {
-        expand.setInitialDelay(0);
-        expand.start();
+    private void mouseReleased(JScrollBar bar, Point pt) {
+      // Keep the expanded width while the mouse cursor is still inside the JScrollBar
+      if (dragging && !bar.contains(pt)) {
+        startAnimation(false, COLLAPSE_DELAY);
       }
+      dragging = false;
     }
 
-    private void collapseStart(boolean dragging) {
-      if (!collapse.isRunning() && !dragging) {
-        collapse.setInitialDelay(500);
-        collapse.start();
-      }
+    private JScrollBar getScrollBar(Component c) {
+      return c instanceof JScrollBar
+          ? (JScrollBar) c
+          : (JScrollBar) SwingUtilities.getAncestorOfClass(JScrollBar.class, c);
     }
   }
 
@@ -125,7 +155,8 @@ public final class MainPanel extends JPanel {
           setComponentZOrder(getVerticalScrollBar(), 0);
           setComponentZOrder(getViewport(), 1);
           getVerticalScrollBar().setOpaque(false);
-          getVerticalScrollBar().setPreferredSize(new Dimension(6, 0));
+          getVerticalScrollBar().setPreferredSize(
+              new Dimension(TranslucentScrollBarUI.MIN_WIDTH, 0));
         });
         setVerticalScrollBarPolicy(VERTICAL_SCROLLBAR_ALWAYS);
         setHorizontalScrollBarPolicy(HORIZONTAL_SCROLLBAR_NEVER);
@@ -156,44 +187,7 @@ public final class MainPanel extends JPanel {
   }
 }
 
-class BaseScrollBarLayerUI extends LayerUI<JPanel> {
-  private boolean dragging;
-
-  public void setDragging(boolean isDraggingNow) {
-    this.dragging = isDraggingNow;
-  }
-
-  public boolean isDragging() {
-    return dragging;
-  }
-
-  @Override public void installUI(JComponent c) {
-    super.installUI(c);
-    if (c instanceof JLayer) {
-      ((JLayer<?>) c).setLayerEventMask(
-          AWTEvent.MOUSE_EVENT_MASK | AWTEvent.MOUSE_MOTION_EVENT_MASK);
-    }
-  }
-
-  @Override public void uninstallUI(JComponent c) {
-    if (c instanceof JLayer) {
-      ((JLayer<?>) c).setLayerEventMask(0);
-    }
-    super.uninstallUI(c);
-  }
-
-  @Override protected void processMouseMotionEvent(MouseEvent e, JLayer<? extends JPanel> l) {
-    int id = e.getID();
-    Component c = e.getComponent();
-    if (c instanceof JScrollBar && id == MouseEvent.MOUSE_DRAGGED) {
-      dragging = true;
-    }
-  }
-}
-
 class TranslucentScrollPaneLayout extends ScrollPaneLayout {
-  private static final int BAR_SIZE = 12;
-
   @Override public void layoutContainer(Container parent) {
     if (parent instanceof JScrollPane) {
       JScrollPane scrollPane = (JScrollPane) parent;
@@ -202,8 +196,9 @@ class TranslucentScrollPaneLayout extends ScrollPaneLayout {
         viewport.setBounds(availR);
       }
       if (Objects.nonNull(vsb)) {
-        vsb.setLocation(availR.x + availR.width - BAR_SIZE, availR.y);
-        vsb.setSize(BAR_SIZE, availR.height);
+        int barWidth = TranslucentScrollBarUI.MAX_WIDTH;
+        vsb.setLocation(availR.x + availR.width - barWidth, availR.y);
+        vsb.setSize(barWidth, availR.height);
         vsb.setVisible(true);
       }
     }
@@ -249,6 +244,7 @@ class TranslucentScrollBarUI extends BasicScrollBarUI {
         color = ROLLOVER_COLOR;
       } else {
         color = DEFAULT_COLOR;
+        // Narrow the thumb to the preferred width and align it to the right edge
         int dw = r.width - c.getPreferredSize().width;
         r.x += dw;
         r.width -= dw;
@@ -272,12 +268,14 @@ class StaticScrollBarHoverLayerUI extends LayerUI<JScrollPane> {
     if (c instanceof JLayer) {
       ((JLayer<?>) c).setLayerEventMask(AWTEvent.MOUSE_EVENT_MASK);
     }
+    delayTimer.setRepeats(false);
   }
 
   @Override public void uninstallUI(JComponent c) {
     if (c instanceof JLayer) {
       ((JLayer<?>) c).setLayerEventMask(0);
     }
+    delayTimer.stop();
     super.uninstallUI(c);
   }
 
@@ -286,6 +284,8 @@ class StaticScrollBarHoverLayerUI extends LayerUI<JScrollPane> {
     Component c = e.getComponent();
     if (c instanceof JScrollBar) {
       if (id == MouseEvent.MOUSE_ENTERED) {
+        // Cancel the pending shrink when the mouse cursor re-enters within the delay
+        delayTimer.stop();
         c.setPreferredSize(new Dimension(TranslucentScrollBarUI.MAX_WIDTH, 0));
       } else if (id == MouseEvent.MOUSE_EXITED) {
         delayTimer.removeActionListener(hoverListener);
@@ -295,8 +295,7 @@ class StaticScrollBarHoverLayerUI extends LayerUI<JScrollPane> {
           l.getView().repaint();
         };
         delayTimer.addActionListener(hoverListener);
-        delayTimer.setRepeats(false);
-        delayTimer.start();
+        delayTimer.restart();
       }
       l.getView().repaint();
     }
