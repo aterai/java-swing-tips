@@ -9,9 +9,7 @@ import java.awt.event.MouseEvent;
 import java.io.Serializable;
 import java.util.Comparator;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
-import java.util.concurrent.ConcurrentHashMap;
 import javax.swing.*;
 import javax.swing.table.DefaultTableModel;
 import javax.swing.table.JTableHeader;
@@ -22,8 +20,8 @@ import javax.swing.table.TableCellRenderer;
 // modified by aterai aterai@outlook.com
 public class SortableTableModel extends DefaultTableModel {
   @SuppressWarnings({"unchecked", "JdkObsolete"})
-  public final void sortByColumn(int column, boolean isAscent) {
-    getDataVector().sort(new ColumnComparator(column, isAscent));
+  public final void sortByColumn(int column, boolean ascending) {
+    getDataVector().sort(new ColumnComparator(column, ascending));
     fireTableDataChanged();
   }
 }
@@ -48,59 +46,23 @@ class ColumnComparator implements Comparator<Object>, Serializable {
     Comparable<Object> o1 = (Comparable<Object>) one.get(index);
     Comparable<Object> o2 = (Comparable<Object>) two.get(index);
     int c = Objects.compare(o1, o2, Comparator.nullsFirst(Comparator.naturalOrder()));
-    return c * (ascending ? 1 : -1);
+    return ascending ? c : -c;
   }
-
-  // @Override public int compare(Object one, Object two) {
-  //   if (one instanceof Vector && two instanceof Vector) {
-  //     Object oOne = ((Vector) one).get(index);
-  //     Object oTwo = ((Vector) two).get(index);
-  //     int dir = ascending ? 1 : -1;
-  //     if (oOne instanceof Comparable && oTwo instanceof Comparable) {
-  //       Comparable cOne = (Comparable) oOne;
-  //       Comparable cTwo = (Comparable) oTwo;
-  //       return cOne.compareTo(cTwo) * dir;
-  //     } else if (oOne == null && oTwo == null) {
-  //       return 0;
-  //     } else if (oOne == null) {
-  //       return -1 * dir;
-  //     } else { // if (oTwo == null) {
-  //       return 1 * dir;
-  //     }
-  //   }
-  //   return 1;
-  // }
-
-  // @Override public int compare(Number o1, Number o2) {
-  //   return new BigDecimal(o1.toString()).compareTo(new BigDecimal(o2.toString()));
-  //   // double n1 = o1.doubleValue();
-  //   // double n2 = o2.doubleValue();
-  //   // if (n1 < n2) {
-  //   //   return -1;
-  //   // } else if (n1 > n2) {
-  //   //   return 1;
-  //   // } else {
-  //   //   return 0;
-  //   // }
-  // }
 }
 
 class SortButtonRenderer extends JButton implements TableCellRenderer {
   public static final int NONE = 0;
-  public static final int DOWN = 1;
-  public static final int UP = 2;
-  // private transient Icon ascendingSortIcon = UIManager.getIcon("Table.ascendingSortIcon");
-  // private transient Icon descendingSortIcon = UIManager.getIcon("Table.descendingSortIcon");
-  // private transient Icon noneSortIcon = new EmptyIcon(ascendingSortIcon);
+  public static final int ASCENDING = 1;
+  public static final int DESCENDING = 2;
   private Dimension iconSize;
-  private int pushedColumn = -1;
-  private final Map<Integer, Integer> state = new ConcurrentHashMap<>();
+  private int pressedColumn = -1;
+  // Only one column is sorted at a time, so keep its model index and order
+  // instead of a Map of all column states.
+  private int sortedColumn = -1;
+  private int sortOrder = NONE;
 
   @Override public void updateUI() {
     super.updateUI();
-    // ascendingSortIcon = UIManager.getIcon("Table.ascendingSortIcon");
-    // descendingSortIcon = UIManager.getIcon("Table.descendingSortIcon");
-    // noneSortIcon = new EmptyIcon(ascendingSortIcon);
     Icon i = UIManager.getIcon("Table.ascendingSortIcon");
     iconSize = new Dimension(i.getIconWidth(), i.getIconHeight());
     setIcon(new EmptyIcon(iconSize));
@@ -109,42 +71,38 @@ class SortButtonRenderer extends JButton implements TableCellRenderer {
 
   @Override public Component getTableCellRendererComponent(JTable table, Object value, boolean isSelected, boolean hasFocus, int row, int column) {
     setText(Objects.toString(value, ""));
-    setIcon(new EmptyIcon(iconSize));
     int modelColumn = table.convertColumnIndexToModel(column);
-    Integer iv = state.get(modelColumn);
-    if (Objects.equals(iv, DOWN)) {
-      setIcon(UIManager.getIcon("Table.ascendingSortIcon"));
-      // setIcon(new BevelArrowIcon(BevelArrowIcon.DOWN, false, false));
-      // setPressedIcon(new BevelArrowIcon(BevelArrowIcon.DOWN, false, true));
-    } else if (Objects.equals(iv, UP)) {
-      setIcon(UIManager.getIcon("Table.descendingSortIcon"));
-      // setIcon(new BevelArrowIcon(BevelArrowIcon.UP, false, false));
-      // setPressedIcon(new BevelArrowIcon(BevelArrowIcon.UP, false, true));
+    switch (getSortOrder(modelColumn)) {
+      case ASCENDING:
+        setIcon(UIManager.getIcon("Table.ascendingSortIcon"));
+        break;
+      case DESCENDING:
+        setIcon(UIManager.getIcon("Table.descendingSortIcon"));
+        break;
+      default:
+        setIcon(new EmptyIcon(iconSize));
+        break;
     }
-    boolean isPressed = modelColumn == pushedColumn;
+    boolean isPressed = modelColumn == pressedColumn;
     getModel().setPressed(isPressed);
     getModel().setArmed(isPressed);
     return this;
   }
 
-  public void setPressedColumn(int col) {
-    pushedColumn = col;
+  public void setPressedColumn(int column) {
+    pressedColumn = column;
   }
 
-  public void setSelectedColumn(int col) {
-    if (col >= 0) {
-      Integer obj = state.get(col);
-      Integer value = obj != null && obj == DOWN ? UP : DOWN;
-      state.clear();
-      state.put(col, value);
-    } else {
-      state.clear();
-    }
+  public void toggleSortOrder(int column) {
+    // Clicking a new column sorts it in ascending order,
+    // clicking the sorted column again toggles its order.
+    boolean toDescending = column == sortedColumn && sortOrder == ASCENDING;
+    sortOrder = toDescending ? DESCENDING : ASCENDING;
+    sortedColumn = column;
   }
 
-  public int getState(int col) {
-    Integer i = state.get(col);
-    return i == null ? NONE : i;
+  public int getSortOrder(int column) {
+    return column == sortedColumn ? sortOrder : NONE;
   }
 }
 
@@ -156,23 +114,27 @@ class HeaderMouseListener extends MouseAdapter {
       table.getCellEditor().stopCellEditing();
     }
     TableCellRenderer renderer = header.getDefaultRenderer();
-    // TableColumnModel columnModel = header.getColumnModel();
-    // int viewColumn = columnModel.getColumnIndexAtX(e.getX());
     int viewColumn = table.columnAtPoint(e.getPoint());
     if (viewColumn >= 0 && renderer instanceof SortButtonRenderer) {
       SortButtonRenderer sbr = (SortButtonRenderer) renderer;
-      // int column = columnModel.getColumn(viewColumn).getModelIndex();
       int column = table.convertColumnIndexToModel(viewColumn);
       sbr.setPressedColumn(column);
-      sbr.setSelectedColumn(column);
+      sbr.toggleSortOrder(column);
       header.repaint();
       SortableTableModel model = (SortableTableModel) table.getModel();
-      model.sortByColumn(column, SortButtonRenderer.DOWN == sbr.getState(column));
+      model.sortByColumn(column, sbr.getSortOrder(column) == SortButtonRenderer.ASCENDING);
     }
   }
 
   @Override public void mouseReleased(MouseEvent e) {
-    e.getComponent().repaint();
+    JTableHeader header = (JTableHeader) e.getComponent();
+    TableCellRenderer renderer = header.getDefaultRenderer();
+    if (renderer instanceof SortButtonRenderer) {
+      // Release the pressed look of the header button,
+      // otherwise the clicked header stays pressed forever.
+      ((SortButtonRenderer) renderer).setPressedColumn(-1);
+    }
+    header.repaint();
   }
 }
 

@@ -6,7 +6,6 @@ package example;
 
 import java.awt.*;
 import java.awt.event.ActionEvent;
-import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
 import java.util.logging.Logger;
@@ -115,13 +114,12 @@ final class TablePopupMenu extends JPopupMenu {
 
   @Override public void show(Component c, int x, int y) {
     int row = table.rowAtPoint(new Point(x, y));
-    int count = table.getSelectedRowCount();
-    boolean flg = Arrays.stream(table.getSelectedRows()).anyMatch(i -> i == row);
-    // Java 9: boolean flg = List.of(table.getSelectedRows()).contains(row);
-    if (row > 0 && !flg) {
+    if (row >= 0 && !table.isRowSelected(row)) {
       table.setRowSelectionInterval(row, row);
     }
-
+    // Count the selected rows after the selection has been updated above,
+    // otherwise the up and down items stay disabled on the first right-click.
+    int count = table.getSelectedRowCount();
     createAction.setEnabled(count <= 1);
     deleteAction.setEnabled(row >= 0);
     upAction.setEnabled(count > 0);
@@ -198,7 +196,7 @@ class UpAction extends AbstractAction {
       int selectionEnd = jumpToTop ? selectedRows.length - 1 : lastRow - 1;
       model.moveRow(firstRow, lastRow, selectionStart);
       table.setRowSelectionInterval(selectionStart, selectionEnd);
-      Rectangle visibleRect = table.getCellRect(table.getSelectedRow(), 0, true);
+      Rectangle visibleRect = table.getCellRect(selectionStart, 0, true);
       table.scrollRectToVisible(visibleRect);
     }
   }
@@ -233,8 +231,8 @@ class DownAction extends AbstractAction {
       int selectionEnd = jumpToEnd ? rowCount - 1 : lastRow + 1;
       model.moveRow(firstRow, lastRow, selectionStart);
       table.setRowSelectionInterval(selectionStart, selectionEnd);
-
-      Rectangle visibleRect = table.getCellRect(table.getSelectedRow(), 0, true);
+      // Scroll to the last selected row, since the rows are moving down.
+      Rectangle visibleRect = table.getCellRect(selectionEnd, 0, true);
       table.scrollRectToVisible(visibleRect);
     }
   }
@@ -252,29 +250,32 @@ class InitAction extends AbstractAction {
     if (table.isEditing()) {
       table.getCellEditor().stopCellEditing();
     }
-    int row = table.getRowCount();
-    if (row > 0) {
+    int rowCount = table.getRowCount();
+    if (rowCount > 0) {
       RowDataModel model = (RowDataModel) table.getModel();
-      RowDataModel currentModel = new RowDataModel();
+      RowDataModel newModel = new RowDataModel();
       List<?> dv = model.getDataVector();
-      for (int i = 0; i < row; i++) {
-        currentModel.addRowData(createRowData((List<?>) dv.get(i)));
+      for (int i = 0; i < rowCount; i++) {
+        newModel.addRowData(createRowData((List<?>) dv.get(i)));
       }
       JTableHeader h = table.getTableHeader();
       TableCellRenderer tcr = h.getDefaultRenderer();
       if (tcr instanceof SortButtonRenderer) {
         SortButtonRenderer sbr = (SortButtonRenderer) tcr;
         sbr.setPressedColumn(-1);
-        sbr.setSelectedColumn(-1);
+        sbr.clearSortOrder();
       }
       table.setAutoCreateColumnsFromModel(false);
-      table.setModel(currentModel);
+      table.setModel(newModel);
       table.clearSelection();
+      // JTable#setModel(...) does not repaint the header when the columns are kept,
+      // so the old sort icon would remain.
+      h.repaint();
     }
   }
 
   private static RowData createRowData(List<?> list) {
-    return new RowData(Objects.toString(list.get(1)), Objects.toString(list.get(2)));
+    return new RowData(Objects.toString(list.get(1), ""), Objects.toString(list.get(2), ""));
   }
 }
 
@@ -286,9 +287,9 @@ class RowDataModel extends SortableTableModel {
   };
   private int number;
 
-  public void addRowData(RowData t) {
-    Object[] obj = {number, t.getName(), t.getComment()};
-    super.addRow(obj);
+  public void addRowData(RowData rowData) {
+    Object[] row = {number, rowData.getName(), rowData.getComment()};
+    super.addRow(row);
     number++;
   }
 
@@ -329,14 +330,6 @@ class RowData {
     this.name = name;
     this.comment = comment;
   }
-
-  // public void setName(String str) {
-  //   name = str;
-  // }
-
-  // public void setComment(String str) {
-  //   comment = str;
-  // }
 
   public String getName() {
     return name;

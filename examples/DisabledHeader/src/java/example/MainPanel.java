@@ -14,8 +14,8 @@ import javax.swing.table.TableColumn;
 public final class MainPanel extends JPanel {
   private MainPanel() {
     super(new BorderLayout());
-    RowDataModel model = makeModel();
-    JTable table = makeTable(model);
+    RowDataModel model = createModel();
+    JTable table = createTable(model);
     JTableHeader header = table.getTableHeader();
     SortButtonRenderer headerRenderer = new SortButtonRenderer(header);
     headerRenderer.setEnabledAt(0, false);
@@ -34,7 +34,7 @@ public final class MainPanel extends JPanel {
     setPreferredSize(new Dimension(320, 240));
   }
 
-  private JTable makeTable(RowDataModel model) {
+  private JTable createTable(RowDataModel model) {
     JTable table = new JTable(model) {
       private final Color evenColor = new Color(0xFA_FA_FA);
       @Override public Component prepareRenderer(TableCellRenderer tcr, int row, int column) {
@@ -55,7 +55,7 @@ public final class MainPanel extends JPanel {
     return table;
   }
 
-  private static RowDataModel makeModel() {
+  private static RowDataModel createModel() {
     RowDataModel model = new RowDataModel();
     model.addRowData(new RowData("Name 1", "comment..."));
     model.addRowData(new RowData("Name 2", "Test"));
@@ -97,9 +97,9 @@ class RowDataModel extends SortableTableModel {
   };
   private int number;
 
-  public void addRowData(RowData t) {
-    Object[] obj = {number, t.getName(), t.getComment()};
-    super.addRow(obj);
+  public void addRowData(RowData rowData) {
+    Object[] row = {number, rowData.getName(), rowData.getComment()};
+    super.addRow(row);
     number++;
   }
 
@@ -140,14 +140,6 @@ class RowData {
     this.name = name;
     this.comment = comment;
   }
-
-  // public void setName(String str) {
-  //   name = str;
-  // }
-
-  // public void setComment(String str) {
-  //   comment = str;
-  // }
 
   public String getName() {
     return name;
