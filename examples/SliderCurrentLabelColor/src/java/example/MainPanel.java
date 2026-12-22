@@ -8,7 +8,7 @@ import java.awt.*;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.atomic.AtomicInteger;
+import java.util.Objects;
 import java.util.logging.Logger;
 import javax.swing.*;
 import javax.swing.event.ChangeEvent;
@@ -17,7 +17,7 @@ import javax.swing.event.ChangeListener;
 public final class MainPanel extends JPanel {
   private MainPanel() {
     super(new BorderLayout(5, 5));
-    JSlider slider1 = makeSlider();
+    JSlider slider1 = createSlider();
     slider1.getModel().addChangeListener(new SliderLabelChangeListener(slider1));
 
     // @SuppressWarnings("JdkObsolete")
@@ -26,9 +26,10 @@ public final class MainPanel extends JPanel {
     //     .map(JLabel::new).collect(Collectors.toList());
     // IntStream.range(0, list.size()).boxed()
     //     .forEach(i -> labelTable.put(i, list.get(i)));
-    List<String> list2 = Arrays.asList("A", "B", "C", "D", "E");
-    JSlider slider2 = new JSlider(0, list2.size() - 1, 0);
-    slider2.getModel().addChangeListener(new SliderLabelChangeListener(slider2));
+    List<String> texts = Arrays.asList("A", "B", "C", "D", "E");
+    JSlider slider2 = new JSlider(0, texts.size() - 1, 0);
+    SliderLabelChangeListener listener = new SliderLabelChangeListener(slider2);
+    slider2.getModel().addChangeListener(listener);
     // slider2.setLabelTable(labelTable);
     slider2.setSnapToTicks(true);
     slider2.setPaintTicks(true);
@@ -38,37 +39,29 @@ public final class MainPanel extends JPanel {
     if (labelTable instanceof Map) {
       ((Map<?, ?>) labelTable).forEach((key, value) -> {
         if (key instanceof Integer && value instanceof JLabel) {
-          updateLabel(list2, slider2, (Integer) key, (JLabel) value);
+          ((JLabel) value).setText(texts.get((Integer) key));
         }
       });
     }
     slider2.setLabelTable(slider2.getLabelTable()); // updateLabelUIs()
+    // Highlight the label of the initial value
+    listener.stateChanged(new ChangeEvent(slider2.getModel()));
 
     Box box = Box.createVerticalBox();
     box.add(Box.createVerticalStrut(5));
-    box.add(makeTitledPanel("Default", makeSlider()));
+    box.add(createTitledPanel("Default", createSlider()));
     box.add(Box.createVerticalStrut(5));
-    box.add(makeTitledPanel("setMajorTickSpacing(10)", slider1));
+    box.add(createTitledPanel("setMajorTickSpacing(10)", slider1));
     box.add(Box.createVerticalStrut(5));
-    box.add(makeTitledPanel("setMajorTickSpacing(0)", slider2));
+    box.add(createTitledPanel("setMajorTickSpacing(0)", slider2));
     box.add(Box.createVerticalGlue());
     add(box);
     setBorder(BorderFactory.createEmptyBorder(5, 5, 5, 5));
     setPreferredSize(new Dimension(320, 240));
-    EventQueue.invokeLater(() -> {
-      slider1.getModel().setValue(40);
-      slider1.repaint();
-    });
+    slider1.setValue(40);
   }
 
-  private static void updateLabel(List<String> list, JSlider slider, int i, JLabel l) {
-    l.setText(list.get(i));
-    if (slider.getValue() == i) {
-      l.setForeground(Color.RED);
-    }
-  }
-
-  private static JSlider makeSlider() {
+  private static JSlider createSlider() {
     JSlider slider = new JSlider(0, 100);
     slider.setMajorTickSpacing(10);
     // slider.setMinorTickSpacing(5);
@@ -78,7 +71,7 @@ public final class MainPanel extends JPanel {
     return slider;
   }
 
-  private static Component makeTitledPanel(String title, Component c) {
+  private static Component createTitledPanel(String title, Component c) {
     JPanel p = new JPanel(new BorderLayout());
     p.setBorder(BorderFactory.createTitledBorder(title));
     p.add(c);
@@ -108,8 +101,9 @@ public final class MainPanel extends JPanel {
 }
 
 class SliderLabelChangeListener implements ChangeListener {
-  private final AtomicInteger prev = new AtomicInteger(-1);
   private final JSlider slider;
+  private Component prevLabel;
+  private Color prevColor;
 
   protected SliderLabelChangeListener(JSlider slider) {
     this.slider = slider;
@@ -117,23 +111,22 @@ class SliderLabelChangeListener implements ChangeListener {
 
   @Override public void stateChanged(ChangeEvent e) {
     BoundedRangeModel m = (BoundedRangeModel) e.getSource();
-    int i = m.getValue();
-    int mts = slider.getMajorTickSpacing();
-    if ((mts == 0 || i % mts == 0) && i != prev.get()) {
-      Object labelTable = slider.getLabelTable();
-      if (labelTable instanceof Map) {
-        Map<?, ?> map = (Map<?, ?>) labelTable;
-        resetForeground(map.get(i), Color.RED);
-        resetForeground(map.get(prev.get()), Color.BLACK);
+    Object labelTable = slider.getLabelTable();
+    // Only switch the highlight when the knob reaches a value that has a label,
+    // so the last passed label stays highlighted between labels.
+    // This also works with any minimum value and any custom label table.
+    Object label = labelTable instanceof Map ? ((Map<?, ?>) labelTable).get(m.getValue()) : null;
+    if (label instanceof Component && !Objects.equals(label, prevLabel)) {
+      if (prevLabel != null) {
+        // Restore the original label color: JSlider#getForeground() cannot be used
+        // because it can be the same as the background color (e.g. WindowsLookAndFeel)
+        prevLabel.setForeground(prevColor);
       }
+      Component c = (Component) label;
+      prevColor = c.getForeground();
+      c.setForeground(Color.RED);
       slider.repaint();
-      prev.set(i);
-    }
-  }
-
-  private static void resetForeground(Object o, Color c) {
-    if (o instanceof Component) {
-      ((Component) o).setForeground(c);
+      prevLabel = c;
     }
   }
 }
