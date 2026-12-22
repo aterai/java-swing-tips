@@ -13,7 +13,6 @@ import javax.swing.tree.DefaultTreeCellRenderer;
 import javax.swing.tree.DefaultTreeModel;
 import javax.swing.tree.TreeCellRenderer;
 import javax.swing.tree.TreeModel;
-import javax.swing.tree.TreePath;
 
 public final class MainPanel extends JPanel {
   private MainPanel() {
@@ -92,7 +91,7 @@ public final class MainPanel extends JPanel {
 
 class TableOfContents {
   private final String title;
-  private final Integer page;
+  private final int page;
 
   protected TableOfContents(String title, int page) {
     this.title = title;
@@ -103,7 +102,7 @@ class TableOfContents {
   //   return title;
   // }
 
-  public Integer getPage() {
+  public int getPage() {
     return page;
   }
 
@@ -113,23 +112,21 @@ class TableOfContents {
 }
 
 class TableOfContentsTreeCellRenderer extends DefaultTreeCellRenderer {
-  public static final BasicStroke READER = new BasicStroke(
+  public static final BasicStroke LEADER = new BasicStroke(
       1f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_MITER, 1f, new float[] {1f}, 0f);
-  private int pn = -1;
-  private final Point pnPt = new Point();
-  private int rxs;
-  private int rxe;
+  private int pageNumber = -1;
+  private int baseline;
+  private int leaderStart;
+  // The following x coordinates are in the JTree coordinate system
+  private int leaderEnd;
+  private int rightEdge;
   private boolean isSynth;
   private final JPanel renderer = new JPanel(new BorderLayout()) {
     @Override protected void paintComponent(Graphics g) {
       super.paintComponent(g);
-      if (pn >= 0) {
-        String str = String.format("%3d", pn);
-        FontMetrics metrics = g.getFontMetrics();
-        g.setColor(isSynth ? getForeground() : getTextNonSelectionColor());
-        g.drawString(str, pnPt.x - getX() - metrics.stringWidth(str), pnPt.y);
-        ((Graphics2D) g).setStroke(READER);
-        g.drawLine(rxs, pnPt.y, rxe - getX() - metrics.stringWidth("000"), pnPt.y);
+      if (pageNumber >= 0) {
+        Color color = isSynth ? getForeground() : getTextNonSelectionColor();
+        drawLeader(g, getX(), color);
       }
     }
 
@@ -139,6 +136,19 @@ class TableOfContentsTreeCellRenderer extends DefaultTreeCellRenderer {
       return d;
     }
   };
+
+  // The renderer panel is placed at the node location (offsetX), so convert
+  // the x coordinates from the JTree coordinate system to the panel's one
+  private void drawLeader(Graphics g, int offsetX, Color color) {
+    String str = Integer.toString(pageNumber);
+    int right = rightEdge - offsetX;
+    Graphics2D g2 = (Graphics2D) g.create();
+    g2.setColor(color);
+    g2.drawString(str, right - g2.getFontMetrics().stringWidth(str), baseline);
+    g2.setStroke(LEADER);
+    g2.drawLine(leaderStart, baseline, leaderEnd - offsetX, baseline);
+    g2.dispose();
+  }
 
   @Override public void updateUI() {
     super.updateUI();
@@ -159,11 +169,11 @@ class TableOfContentsTreeCellRenderer extends DefaultTreeCellRenderer {
         .filter(TableOfContents.class::isInstance)
         .map(TableOfContents.class::cast)
         .map(toc -> {
-          pn = toc.getPage();
+          pageNumber = toc.getPage();
           return getRendererComponent(tree, c);
         })
         .orElseGet(() -> {
-          pn = -1;
+          pageNumber = -1;
           return c;
         });
   }
@@ -171,15 +181,21 @@ class TableOfContentsTreeCellRenderer extends DefaultTreeCellRenderer {
   private Component getRendererComponent(JTree tree, Component c) {
     renderer.removeAll();
     renderer.add(c, BorderLayout.WEST);
+    // Use the same font as the node to measure and draw the page number
+    renderer.setFont(c.getFont());
     if (isSynth) {
       renderer.setForeground(c.getForeground());
     }
     int gap = c instanceof JLabel ? ((JLabel) c).getIconTextGap() : 0;
     Dimension d = c.getPreferredSize();
     d.height = tree.isFixedRowHeight() ? tree.getRowHeight() : d.height;
-    pnPt.setLocation(tree.getWidth() - gap, c.getBaseline(d.width, d.height));
-    rxs = d.width + gap;
-    rxe = tree.getWidth() - tree.getInsets().right - gap;
+    baseline = c.getBaseline(d.width, d.height);
+    leaderStart = d.width + gap;
+    // Exclude the tree insets (e.g. TitledBorder) so that the page number
+    // does not overlap the border
+    rightEdge = tree.getWidth() - tree.getInsets().right - gap;
+    int pageNumMaxWidth = c.getFontMetrics(c.getFont()).stringWidth("000");
+    leaderEnd = rightEdge - pageNumMaxWidth - gap;
     renderer.setOpaque(false);
     return renderer;
   }
@@ -280,7 +296,7 @@ class TableOfContentsTreeCellRenderer extends DefaultTreeCellRenderer {
 // }
 
 class TableOfContentsTree extends JTree {
-  protected static final BasicStroke READER = new BasicStroke(
+  protected static final BasicStroke LEADER = new BasicStroke(
       1f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_MITER, 1f, new float[] {1f}, 0f);
   private boolean isSynth;
 
@@ -332,48 +348,56 @@ class TableOfContentsTree extends JTree {
   //  }
 
   @Override protected void paintComponent(Graphics g) {
+    // Clear the whole area, since the leaders and page numbers are drawn
+    // outside the node bounds
     g.setColor(getBackground());
     g.fillRect(0, 0, getWidth(), getHeight());
     super.paintComponent(g);
-    Graphics2D g2 = (Graphics2D) g.create();
-    int pageNumMaxWidth = g.getFontMetrics().stringWidth("000");
-    int maxX = (int) SwingUtilities.calculateInnerArea(this, null).getMaxX();
     Rectangle rect = getVisibleRect();
-    for (int i = 0; i < getRowCount(); i++) {
+    // Only the rows within the visible area need to be painted
+    int firstRow = getClosestRowForLocation(rect.x, rect.y);
+    int lastRow = getClosestRowForLocation(rect.x, rect.y + rect.height - 1);
+    if (firstRow < 0) {
+      return;
+    }
+    Graphics2D g2 = (Graphics2D) g.create();
+    int pageNumMaxWidth = g2.getFontMetrics().stringWidth("000");
+    int maxX = (int) SwingUtilities.calculateInnerArea(this, null).getMaxX();
+    for (int i = firstRow; i <= lastRow; i++) {
       Rectangle r = getRowBounds(i);
       if (rect.intersects(r)) {
-        drawReader(g2, pageNumMaxWidth, maxX, r, i);
+        drawLeader(g2, pageNumMaxWidth, maxX, r, i);
       }
     }
     g2.dispose();
   }
 
-  private void drawReader(Graphics2D g2, int pageNumMaxWidth, int maxX, Rectangle r, int i) {
-    TreePath path = getPathForRow(i);
-    DefaultMutableTreeNode node = (DefaultMutableTreeNode) path.getLastPathComponent();
-    Object o = node.getUserObject();
-    if (o instanceof TableOfContents) {
-      String pn = Integer.toString(((TableOfContents) o).getPage());
-      TreeCellRenderer tcr = getCellRenderer();
-      g2.setPaint(getTextSelectionColor(i, tcr));
+  private void drawLeader(Graphics2D g2, int pageNumMaxWidth, int maxX, Rectangle r, int row) {
+    Object node = getPathForRow(row).getLastPathComponent();
+    Object o = node instanceof DefaultMutableTreeNode
+        ? ((DefaultMutableTreeNode) node).getUserObject() : null;
+    TreeCellRenderer tcr = getCellRenderer();
+    if (o instanceof TableOfContents && tcr instanceof Component) {
+      String pageNumber = Integer.toString(((TableOfContents) o).getPage());
+      g2.setPaint(getPageNumberColor(row, tcr));
 
-      int x1 = maxX - g2.getFontMetrics().stringWidth(pn);
+      int x1 = maxX - g2.getFontMetrics().stringWidth(pageNumber);
       // int y = (int) (.5 + r.y + (r.height + fm.getAscent()) * .5);
       int y = r.y + ((Component) tcr).getBaseline(r.width, r.height);
-      g2.drawString(pn, x1, y);
+      g2.drawString(pageNumber, x1, y);
 
       int gap = 5;
       int x2 = maxX - pageNumMaxWidth;
       Stroke s = g2.getStroke();
-      g2.setStroke(READER);
+      g2.setStroke(LEADER);
       g2.drawLine(r.x + r.width + gap, y, x2 - gap, y);
       g2.setStroke(s);
     }
   }
 
-  private Paint getTextSelectionColor(int i, TreeCellRenderer renderer) {
+  private Paint getPageNumberColor(int row, TreeCellRenderer renderer) {
     Paint paint;
-    if (isSynth && isRowSelected(i) && renderer instanceof DefaultTreeCellRenderer) {
+    if (isSynth && isRowSelected(row) && renderer instanceof DefaultTreeCellRenderer) {
       paint = ((DefaultTreeCellRenderer) renderer).getTextSelectionColor();
     } else {
       paint = getForeground();
