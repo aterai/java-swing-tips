@@ -7,7 +7,6 @@ package example;
 import java.awt.*;
 import java.awt.event.MouseEvent;
 import java.util.logging.Logger;
-import java.util.stream.IntStream;
 import javax.swing.*;
 import javax.swing.text.BadLocationException;
 import javax.swing.text.Utilities;
@@ -25,8 +24,9 @@ public final class MainPanel extends JPanel {
           int start = Utilities.getWordStart(this, pos);
           int end = Utilities.getWordEnd(this, pos);
           String word = getText(start, end - start);
-          // Java 11: if (!word.isBlank()) {
-          if (!checkTrimEmpty(word)) {
+          // The blank area after the end of the document is mapped to its length
+          // Java 11: if (... && !word.isBlank()) {
+          if (pos < getDocument().getLength() && !isBlank(word)) {
             tipText = String.format("%s(%d-%d)", word, start, end);
           }
         } catch (BadLocationException ex) {
@@ -41,16 +41,8 @@ public final class MainPanel extends JPanel {
     setPreferredSize(new Dimension(320, 240));
   }
 
-  private static boolean checkTrimEmpty(String str) {
-    return IntStream.range(0, str.length())
-        .mapToObj(str::charAt)
-        .allMatch(Character::isWhitespace);
-    // for (int i = 0; i < str.length(); i++) {
-    //   if (!Character.isWhitespace(str.charAt(i))) {
-    //     return false;
-    //   }
-    // }
-    // return true;
+  private static boolean isBlank(String str) {
+    return str.codePoints().allMatch(Character::isWhitespace);
   }
 
   public static void main(String[] args) {
