@@ -80,24 +80,25 @@ class BottomRightCornerLabel extends JLabel {
 }
 
 class ResizeWindowListener extends MouseInputAdapter {
-  private final Rectangle rect = new Rectangle();
+  private final Dimension startSize = new Dimension();
   private final Point startPt = new Point();
 
   @Override public void mousePressed(MouseEvent e) {
     Component p = SwingUtilities.getRoot(e.getComponent());
     if (p instanceof Window) {
-      startPt.setLocation(e.getPoint());
-      rect.setBounds(p.getBounds());
+      startPt.setLocation(e.getLocationOnScreen());
+      startSize.setSize(p.getSize());
     }
   }
 
   @Override public void mouseDragged(MouseEvent e) {
     Component p = SwingUtilities.getRoot(e.getComponent());
-    if (!rect.isEmpty() && p instanceof Window) {
-      Point pt = e.getPoint();
-      rect.width += pt.x - startPt.x;
-      rect.height += pt.y - startPt.y;
-      p.setBounds(rect);
+    if (startSize.width > 0 && startSize.height > 0 && p instanceof Window) {
+      // Use screen coordinates since the size grip itself moves while resizing
+      Point pt = e.getLocationOnScreen();
+      int width = Math.max(0, startSize.width + pt.x - startPt.x);
+      int height = Math.max(0, startSize.height + pt.y - startPt.y);
+      p.setSize(width, height);
     }
   }
 }
