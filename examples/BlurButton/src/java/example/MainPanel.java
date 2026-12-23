@@ -8,7 +8,6 @@ import java.awt.*;
 import java.awt.image.BufferedImage;
 import java.awt.image.ConvolveOp;
 import java.awt.image.Kernel;
-import java.util.Optional;
 import java.util.logging.Logger;
 import java.util.stream.Stream;
 import javax.swing.*;
@@ -82,65 +81,61 @@ public final class MainPanel extends JPanel {
 // trunk/swing-hacks-examples-20060109/
 // Ch01-JComponents/09/swinghacks/ch01/JComponents/hack09/BlurJButton.java
 class BlurredButton extends JButton {
-  private static final Kernel KNL = new Kernel(3, 3, new float[] {
+  private static final Kernel KERNEL = new Kernel(3, 3, new float[] {
       .05f, .05f, .05f,
       .05f, .60f, .05f,
       .05f, .05f, .05f,
   });
-  private static final ConvolveOp CONVOLVE = new ConvolveOp(KNL);
-  private transient BufferedImage buf;
+  private static final ConvolveOp BLUR_OP = new ConvolveOp(KERNEL);
 
   protected BlurredButton(String label) {
     super(label);
-    // System.out.println(op.getEdgeCondition());
   }
 
   @Override protected void paintComponent(Graphics g) {
     if (isEnabled()) {
       super.paintComponent(g);
     } else {
-      Dimension d = getSize();
-      BufferedImage img = Optional.ofNullable(buf)
-          .filter(bi -> bi.getWidth() == d.width && bi.getHeight() == d.height)
-          .orElseGet(() -> new BufferedImage(d.width, d.height, BufferedImage.TYPE_INT_ARGB));
+      // Use a new transparent image each time; reusing one without clearing it
+      // would accumulate the translucent pixels of the previous painting
+      int w = getWidth();
+      int h = getHeight();
+      BufferedImage img = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
       Graphics2D g2 = img.createGraphics();
       g2.setFont(g.getFont()); // pointed out by 八ツ玉舘
       super.paintComponent(g2);
       g2.dispose();
-      g.drawImage(CONVOLVE.filter(img, null), 0, 0, this);
-      buf = img;
+      g.drawImage(BLUR_OP.filter(img, null), 0, 0, this);
     }
   }
 }
 
 class BlurButton extends JButton {
-  private static final Kernel KNL = new Kernel(3, 3, new float[] {
+  private static final Kernel KERNEL = new Kernel(3, 3, new float[] {
       .05f, .05f, .05f,
       .05f, .60f, .05f,
       .05f, .05f, .05f,
   });
-  private static final ConvolveOp CONVOLVE = new ConvolveOp(KNL, ConvolveOp.EDGE_NO_OP, null);
-  private transient BufferedImage buf;
+  private static final ConvolveOp BLUR_OP = new ConvolveOp(KERNEL, ConvolveOp.EDGE_NO_OP, null);
 
   protected BlurButton(String label) {
     super(label);
-    // System.out.println(op.getEdgeCondition());
   }
 
   @Override protected void paintComponent(Graphics g) {
     if (isEnabled()) {
       super.paintComponent(g);
     } else {
-      Dimension d = getSize();
-      BufferedImage img = Optional.ofNullable(buf)
-          .filter(bi -> bi.getWidth() == d.width && bi.getHeight() == d.height)
-          .orElseGet(() -> new BufferedImage(d.width, d.height, BufferedImage.TYPE_INT_ARGB));
+      // Use a new transparent image each time; reusing one without clearing it
+      // would accumulate the translucent pixels of the previous painting
+      int w = getWidth();
+      int h = getHeight();
+      BufferedImage img = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
       Graphics2D g2 = img.createGraphics();
       g2.setFont(g.getFont()); // pointed out by 八ツ玉舘
       super.paintComponent(g2);
       g2.dispose();
-      g.drawImage(CONVOLVE.filter(img, null), 0, 0, this);
-      buf = img;
+      g.drawImage(BLUR_OP.filter(img, null), 0, 0, this);
     }
   }
 
@@ -154,13 +149,12 @@ class BlurButton extends JButton {
 // https://ateraimemo.com/Swing/ButtonDisabledHtmlText.html
 // https://github.com/aterai/java-swing-tips/tree/master/ButtonDisabledHtmlText
 class BlurLayerUI<V extends AbstractButton> extends LayerUI<V> {
-  private static final Kernel KNL = new Kernel(3, 3, new float[] {
+  private static final Kernel KERNEL = new Kernel(3, 3, new float[] {
       .05f, .05f, .05f,
       .05f, .60f, .05f,
       .05f, .05f, .05f,
   });
-  private static final ConvolveOp CONVOLVE = new ConvolveOp(KNL, ConvolveOp.EDGE_NO_OP, null);
-  private transient BufferedImage buf;
+  private static final ConvolveOp BLUR_OP = new ConvolveOp(KERNEL, ConvolveOp.EDGE_NO_OP, null);
 
   @Override public void paint(Graphics g, JComponent c) {
     if (c instanceof JLayer) {
@@ -169,21 +163,15 @@ class BlurLayerUI<V extends AbstractButton> extends LayerUI<V> {
         // super.paint(g, (JComponent) view);
         view.paint(g);
       } else {
-        Dimension d = view.getSize();
-        BufferedImage img = Optional.ofNullable(buf)
-            .filter(bi -> bi.getWidth() == d.width && bi.getHeight() == d.height)
-            .orElseGet(() -> createBufferedImage(d));
+        int w = view.getWidth();
+        int h = view.getHeight();
+        BufferedImage img = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
         Graphics2D g2 = img.createGraphics();
         view.paint(g2);
         g2.dispose();
-        g.drawImage(CONVOLVE.filter(img, null), 0, 0, c);
-        buf = img;
+        g.drawImage(BLUR_OP.filter(img, null), 0, 0, c);
       }
     }
-  }
-
-  private static BufferedImage createBufferedImage(Dimension d) {
-    return new BufferedImage(d.width, d.height, BufferedImage.TYPE_INT_ARGB);
   }
 }
 
