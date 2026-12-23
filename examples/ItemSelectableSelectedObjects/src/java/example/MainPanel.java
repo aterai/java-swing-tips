@@ -26,7 +26,7 @@ public final class MainPanel extends JPanel {
 
   private MainPanel() {
     super(new BorderLayout());
-    ItemListener listener = this::info;
+    ItemListener listener = this::appendInfo;
     JPanel p1 = new JPanel();
     ButtonGroup group = new ButtonGroup();
     Stream.of("JRadioButton1", "JRadioButton2")
@@ -45,11 +45,11 @@ public final class MainPanel extends JPanel {
           p2.add(b);
         });
 
-    String[] model = {"One", "Tow", "Three"};
-    JComboBox<String> combo1 = new JComboBox<>(model);
+    String[] items = {"One", "Two", "Three"};
+    JComboBox<String> combo1 = new JComboBox<>(items);
     combo1.addItemListener(listener);
 
-    CheckedComboBox<CheckItem> combo2 = new CheckedComboBox<>(makeModel());
+    CheckedComboBox<CheckItem> combo2 = new CheckedComboBox<>(createModel());
     combo2.addItemListener(listener);
 
     Box box = Box.createVerticalBox();
@@ -64,7 +64,7 @@ public final class MainPanel extends JPanel {
     setPreferredSize(new Dimension(320, 240));
   }
 
-  private void info(ItemEvent e) {
+  private void appendInfo(ItemEvent e) {
     Object item = e.getItem();
     ItemSelectable selectable = e.getItemSelectable();
     Object[] objects = selectable.getSelectedObjects();
@@ -73,9 +73,11 @@ public final class MainPanel extends JPanel {
       log.append("ItemSelectable: " + selectable.getClass().getName() + "\n");
     }
     log.append("SelectedObjects:");
+    // AbstractButton#getSelectedObjects() returns null if the button is not selected
     if (objects != null) {
       Arrays.stream(objects).forEach(o -> {
         String str = Objects.toString(o);
+        // GroupCheckBox returns the buttons themselves instead of their labels
         if (o instanceof AbstractButton) {
           str = ((AbstractButton) o).getText();
         }
@@ -85,10 +87,10 @@ public final class MainPanel extends JPanel {
     log.append("\n----\n");
   }
 
-  private static ComboBoxModel<CheckItem> makeModel() {
+  private static ComboBoxModel<CheckItem> createModel() {
     CheckItem[] m = {
         new CheckItem("One", false),
-        new CheckItem("Tow", true),
+        new CheckItem("Two", true),
         new CheckItem("Three", false),
     };
     return new DefaultComboBoxModel<>(m);
@@ -218,7 +220,7 @@ class CheckedComboBox<E extends CheckItem> extends JComboBox<E> {
 
   @Override public Object[] getSelectedObjects() {
     return IntStream.range(0, getItemCount())
-        .mapToObj(getModel()::getElementAt)
+        .mapToObj(this::getItemAt)
         .filter(CheckItem::isSelected)
         .toArray();
   }
@@ -234,11 +236,7 @@ class CheckedComboBox<E extends CheckItem> extends JComboBox<E> {
       Component c = renderer.getListCellRendererComponent(
           list, value, index, isSelected, cellHasFocus);
       if (index < 0) {
-        // String txt = getCheckedItemString(list.getModel());
         String txt = Arrays.stream(getSelectedObjects())
-            // .filter(CheckBoxItem.class::isInstance)
-            // .map(CheckBoxItem.class::cast)
-            // .filter(CheckBoxItem::isSelected)
             .map(Objects::toString)
             .sorted()
             .collect(Collectors.joining(", "));
@@ -257,13 +255,4 @@ class CheckedComboBox<E extends CheckItem> extends JComboBox<E> {
       return panel;
     }
   }
-
-  // static <E extends CheckBoxItem> String getCheckedItemString(ListModel<E> model) {
-  //   return IntStream.range(0, model.getSize())
-  //       .mapToObj(model::getElementAt)
-  //       .filter(CheckBoxItem::isSelected)
-  //       .map(Objects::toString)
-  //       .sorted()
-  //       .collect(Collectors.joining(", "));
-  // }
 }
