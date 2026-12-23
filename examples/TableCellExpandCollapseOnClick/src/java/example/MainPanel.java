@@ -7,6 +7,8 @@ package example;
 import java.awt.*;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
+import java.awt.geom.AffineTransform;
+import java.awt.geom.Rectangle2D;
 import java.util.Objects;
 import java.util.logging.Logger;
 import javax.swing.*;
@@ -22,7 +24,7 @@ public final class MainPanel extends JPanel {
 
   private MainPanel() {
     super(new BorderLayout());
-    JTable table = new JTable(makeModel()) {
+    JTable table = new JTable(createModel()) {
       @Override public void updateUI() {
         super.updateUI();
         setAutoCreateRowSorter(true);
@@ -41,23 +43,22 @@ public final class MainPanel extends JPanel {
   }
 
   private static void updateRowHeight(TableModelEvent e, JTable table) {
-    int mc = e.getColumn();
-    int mr = e.getFirstRow();
-    int vc = table.convertColumnIndexToView(mc);
-    int vr = table.convertRowIndexToView(mr);
-    Object o = table.getValueAt(vr, vc);
-    if (mc == 0 && o instanceof RowHeader) {
-      RowHeader rh = (RowHeader) o;
-      int vc1 = table.convertColumnIndexToView(1);
-      TableCellRenderer r = table.getColumnModel().getColumn(vc1).getCellRenderer();
-      Object v = table.getValueAt(vr, vc1);
-      Component c = r.getTableCellRendererComponent(table, v, true, true, vr, vc1);
-      int h = rh.isSelected() ? c.getPreferredSize().height : DEFAULT_HEIGHT;
-      table.setRowHeight(vr, h);
+    if (e.getType() == TableModelEvent.UPDATE && e.getColumn() == 0) {
+      int modelRow = e.getFirstRow();
+      int row = table.convertRowIndexToView(modelRow);
+      int height = DEFAULT_HEIGHT;
+      Object o = table.getModel().getValueAt(modelRow, 0);
+      if (o instanceof RowHeader && ((RowHeader) o).isSelected()) {
+        // The columns may have been reordered by the user
+        int column = table.convertColumnIndexToView(1);
+        TableCellRenderer renderer = table.getCellRenderer(row, column);
+        height = table.prepareRenderer(renderer, row, column).getPreferredSize().height;
+      }
+      table.setRowHeight(row, height);
     }
   }
 
-  private static TableModel makeModel() {
+  private static TableModel createModel() {
     String[] columnNames = {"RowHeader", "Description"};
     Object[][] data = {
         {new RowHeader("aaa", true), "0000\n1\n2\n3\n4\n5\n6\n7\n8\n9\n10"},
@@ -142,10 +143,10 @@ class RowHeader {
   }
 
   @Override public boolean equals(Object o) {
-    return this == o || o instanceof RowHeader && equals2((RowHeader) o);
+    return this == o || o instanceof RowHeader && hasSameFields((RowHeader) o);
   }
 
-  private boolean equals2(RowHeader rh) {
+  private boolean hasSameFields(RowHeader rh) {
     return isExpandable() == rh.isExpandable()
         && isSelected() == rh.isSelected()
         && Objects.equals(getTitle(), rh.getTitle());
@@ -153,6 +154,11 @@ class RowHeader {
 
   @Override public int hashCode() {
     return Objects.hash(getTitle(), isExpandable(), isSelected());
+  }
+
+  // TableRowSorter compares the values as strings
+  @Override public String toString() {
+    return getTitle();
   }
 }
 
@@ -164,7 +170,6 @@ class RowHeaderPanel extends JPanel {
     super(new BorderLayout());
     label.setBorder(BorderFactory.createEmptyBorder(2, 4, 2, 0));
     check.setOpaque(false);
-    check.setFont(check.getFont().deriveFont(8f));
     check.setIcon(new CheckIcon());
     Box box = Box.createHorizontalBox();
     box.add(label);
@@ -177,54 +182,44 @@ class RowHeaderPanel extends JPanel {
     super.add(comp, constraints);
   }
 
-  public JLabel getLabel() {
-    return label;
+  public void setRowHeader(RowHeader header) {
+    label.setText(header.getTitle());
+    check.setVisible(header.isExpandable());
+    check.setSelected(header.isSelected());
   }
 
   public JCheckBox getCheckBox() {
     return check;
   }
-
-  // @Override public void updateUI() {
-  //   super.updateUI();
-  //   setOpaque(true);
-  // }
-
-  // @Override public boolean isOpaque() {
-  //   return true;
-  // }
 }
 
 class RowHeaderRenderer implements TableCellRenderer {
-  private final RowHeaderPanel renderer = new RowHeaderPanel();
+  private final RowHeaderPanel panel = new RowHeaderPanel();
 
   @Override public Component getTableCellRendererComponent(JTable table, Object value, boolean isSelected, boolean hasFocus, int row, int column) {
     if (value instanceof RowHeader) {
-      RowHeader rh = (RowHeader) value;
-      renderer.getCheckBox().setVisible(rh.isExpandable());
-      renderer.getCheckBox().setSelected(rh.isSelected());
-      renderer.getLabel().setText(rh.getTitle());
+      panel.setRowHeader((RowHeader) value);
     }
-    return renderer;
+    return panel;
   }
 }
 
 class RowHeaderEditor extends AbstractCellEditor implements TableCellEditor {
-  private final RowHeaderPanel renderer = new RowHeaderPanel();
+  private final RowHeaderPanel panel = new RowHeaderPanel();
   private transient RowHeader rowHeader;
 
   protected RowHeaderEditor() {
     super();
-    renderer.getCheckBox().addActionListener(e -> {
+    panel.getCheckBox().addActionListener(e -> {
       if (rowHeader != null) {
         String title = rowHeader.getTitle();
         boolean expandable = rowHeader.isExpandable();
-        boolean selected = renderer.getCheckBox().isSelected();
+        boolean selected = panel.getCheckBox().isSelected();
         rowHeader = new RowHeader(title, expandable, selected);
       }
       fireEditingStopped();
     });
-    renderer.addMouseListener(new MouseAdapter() {
+    panel.addMouseListener(new MouseAdapter() {
       @Override public void mousePressed(MouseEvent e) {
         fireEditingStopped();
       }
@@ -233,15 +228,11 @@ class RowHeaderEditor extends AbstractCellEditor implements TableCellEditor {
 
   @Override public Component getTableCellEditorComponent(JTable table, Object value, boolean isSelected, int row, int column) {
     if (value instanceof RowHeader) {
-      RowHeader rh = (RowHeader) value;
-      renderer.getCheckBox().setVisible(rh.isExpandable());
-      renderer.getLabel().setText(rh.getTitle());
-      String title = rh.getTitle();
-      boolean expandable = rh.isExpandable();
-      boolean selected = rh.isExpandable() && renderer.getCheckBox().isSelected();
-      rowHeader = new RowHeader(title, expandable, selected);
+      rowHeader = (RowHeader) value;
+      // The editor is shared by all rows, so reset the check box to the state of this row
+      panel.setRowHeader(rowHeader);
     }
-    return renderer;
+    return panel;
   }
 
   @Override public Object getCellEditorValue() {
@@ -250,16 +241,29 @@ class RowHeaderEditor extends AbstractCellEditor implements TableCellEditor {
 }
 
 class CheckIcon implements Icon {
+  private static final double GLYPH_WIDTH = 10d;
+  private static final double GLYPH_HEIGHT = 5d;
+
   @Override public void paintIcon(Component c, Graphics g, int x, int y) {
     Graphics2D g2 = (Graphics2D) g.create();
     g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-    g2.setFont(c.getFont());
     if (c instanceof AbstractButton) {
-      ButtonModel m = ((AbstractButton) c).getModel();
-      String txt = m.isSelected() ? "∧" : "∨";
-      g2.drawString(txt, x, y + 10);
+      String txt = ((AbstractButton) c).isSelected() ? "∧" : "∨";
+      g2.translate(x, y);
+      g2.fill(createFlattenedGlyph(g2, c.getFont(), txt));
     }
     g2.dispose();
+  }
+
+  // Scale the tall and narrow glyph to a wide one and center it in the icon
+  private Shape createFlattenedGlyph(Graphics2D g2, Font font, String txt) {
+    Shape glyph = font.createGlyphVector(g2.getFontRenderContext(), txt).getOutline();
+    Rectangle2D r = glyph.getBounds2D();
+    AffineTransform at = AffineTransform.getTranslateInstance(
+        (getIconWidth() - GLYPH_WIDTH) / 2d, (getIconHeight() - GLYPH_HEIGHT) / 2d);
+    at.scale(GLYPH_WIDTH / r.getWidth(), GLYPH_HEIGHT / r.getHeight());
+    at.translate(-r.getX(), -r.getY());
+    return at.createTransformedShape(glyph);
   }
 
   @Override public int getIconWidth() {
