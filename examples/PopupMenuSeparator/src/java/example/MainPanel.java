@@ -12,7 +12,7 @@ public final class MainPanel extends JPanel {
   private MainPanel() {
     super(new BorderLayout());
     JTree tree = new JTree();
-    tree.setComponentPopupMenu(makePopupMenu());
+    tree.setComponentPopupMenu(createPopupMenu());
     add(new JScrollPane(tree));
     JMenuBar mb = new JMenuBar();
     mb.add(LookAndFeelUtils.createLookAndFeelMenu());
@@ -20,12 +20,12 @@ public final class MainPanel extends JPanel {
     setPreferredSize(new Dimension(320, 240));
   }
 
-  private static JPopupMenu makePopupMenu() {
+  private static JPopupMenu createPopupMenu() {
     JPopupMenu popup = new JPopupMenu();
     // Object off = popup.getClientProperty(
     //     new StringUIClientPropertyKey("GUTTER_OFFSET_KEY"));
     // System.out.println(off);
-    popup.add("↓ add(new JSeparator()");
+    popup.add("↓ add(new JSeparator())");
     popup.add(new JSeparator());
     popup.add("↓ JSeparator(): height = 8");
     popup.add(new JSeparator() {
@@ -48,7 +48,10 @@ public final class MainPanel extends JPanel {
     popup.add("↓ JPopupMenu.Separator(): font size 16f");
     popup.add(new JPopupMenu.Separator() {
       @Override public Font getFont() {
-        return super.getFont().deriveFont(16f);
+        // Synth-based LookAndFeels such as Nimbus call getFont() from the
+        // super constructor, before this separator has a font or a parent
+        Font font = super.getFont();
+        return font == null ? null : font.deriveFont(16f);
       }
     });
     popup.add("↓ PopupMenuSeparator.contentMargins");
@@ -98,7 +101,7 @@ final class LookAndFeelUtils {
     JMenu menu = new JMenu("LookAndFeel");
     ButtonGroup buttonGroup = new ButtonGroup();
     for (UIManager.LookAndFeelInfo info : UIManager.getInstalledLookAndFeels()) {
-      AbstractButton b = makeButton(info);
+      AbstractButton b = createButton(info);
       initLookAndFeelAction(info, b);
       menu.add(b);
       buttonGroup.add(b);
@@ -106,7 +109,7 @@ final class LookAndFeelUtils {
     return menu;
   }
 
-  private static AbstractButton makeButton(UIManager.LookAndFeelInfo info) {
+  private static AbstractButton createButton(UIManager.LookAndFeelInfo info) {
     boolean selected = info.getClassName().equals(lookAndFeel);
     return new JRadioButtonMenuItem(info.getName(), selected);
   }
