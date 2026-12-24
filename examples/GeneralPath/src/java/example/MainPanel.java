@@ -8,24 +8,28 @@ import java.awt.*;
 import java.awt.font.FontRenderContext;
 import java.awt.font.TextLayout;
 import java.awt.geom.AffineTransform;
+import java.awt.geom.Arc2D;
 import java.awt.geom.GeneralPath;
 import java.awt.geom.Path2D;
+import java.awt.geom.Point2D;
+import java.util.Arrays;
+import java.util.List;
 import java.util.logging.Logger;
 import javax.swing.*;
 
 public final class MainPanel extends JPanel {
   private MainPanel() {
     super(new GridLayout(2, 3));
-    add(makeTitledPanel("GeneralPath", new StarPanel1()));
-    add(makeTitledPanel("Polygon", new StarPanel2()));
-    add(makeTitledPanel("Font(Outline)", new StarPanel3()));
-    add(makeTitledPanel("Icon", new JLabel(new StarIcon0())));
-    add(makeTitledPanel("Icon(R=40)", new JLabel(new StarIcon1())));
-    add(makeTitledPanel("Icon(R=20,40)", new JLabel(new StarIcon2())));
+    add(createTitledPanel("GeneralPath", new StarPanel1()));
+    add(createTitledPanel("Polygon", new StarPanel2()));
+    add(createTitledPanel("Font(Outline)", new StarPanel3()));
+    add(createTitledPanel("Icon(Rounded)", new JLabel(new StarIcon0())));
+    add(createTitledPanel("Icon(R=40)", new JLabel(new StarIcon1())));
+    add(createTitledPanel("Icon(R=20,40)", new JLabel(new StarIcon2())));
     setPreferredSize(new Dimension(320, 240));
   }
 
-  private static Component makeTitledPanel(String title, Component c) {
+  private static Component createTitledPanel(String title, Component c) {
     JPanel p = new JPanel(new BorderLayout());
     p.setBorder(BorderFactory.createTitledBorder(title));
     p.add(c);
@@ -56,6 +60,7 @@ public final class MainPanel extends JPanel {
 
 class StarPanel1 extends JPanel {
   @Override protected void paintComponent(Graphics g) {
+    super.paintComponent(g);
     int w = getWidth();
     int h = getHeight();
     // <blockquote cite="%JAVA_HOME%/demo/jfc/Java2D/src/java2d/demos/Lines/Joins.java">
@@ -80,6 +85,7 @@ class StarPanel1 extends JPanel {
 
 class StarPanel2 extends JPanel {
   @Override protected void paintComponent(Graphics g) {
+    super.paintComponent(g);
     int w = getWidth();
     int h = getHeight();
     Polygon p = new Polygon();
@@ -104,6 +110,7 @@ class StarPanel3 extends JPanel {
   private final Font font = new Font(Font.SERIF, Font.PLAIN, FONT_SIZE);
 
   @Override protected void paintComponent(Graphics g) {
+    super.paintComponent(g);
     Graphics2D g2 = (Graphics2D) g.create();
     g2.translate(0, FONT_SIZE);
     FontRenderContext frc = g2.getFontRenderContext();
@@ -139,25 +146,45 @@ class StarPanel3 extends JPanel {
 // }
 
 class StarIcon0 implements Icon {
-  private static final double SCALE = .8;
-  private final GeneralPath path = new GeneralPath();
+  private static final int SIZE = 80;
+  private static final double SCALE = SIZE / 100d;
+  // Corner radius in the 100x100 coordinates (4px after scaling)
+  private static final double CORNER_RADIUS = 5d;
+  private final Path2D path;
 
   protected StarIcon0() {
     // <blockquote cite="https://gihyo.jp/dev/serial/01/javafx/0009?page=2">
-    path.moveTo(50.000, 0.0000);
-    path.lineTo(61.803, 38.196);
-    path.lineTo(100.00, 38.196);
-    path.lineTo(69.098, 61.804);
-    path.lineTo(80.902, 100.00);
-    path.lineTo(50.000, 76.394);
-    path.lineTo(19.098, 100.00);
-    path.lineTo(30.902, 61.804);
-    path.lineTo(0.0000, 38.196);
-    path.lineTo(38.197, 38.196);
-    path.closePath();
+    List<Point2D> vertices = Arrays.asList(
+        new Point2D.Double(50.000, 0.0000),
+        new Point2D.Double(61.803, 38.196),
+        new Point2D.Double(100.00, 38.196),
+        new Point2D.Double(69.098, 61.804),
+        new Point2D.Double(80.902, 100.00),
+        new Point2D.Double(50.000, 76.394),
+        new Point2D.Double(19.098, 100.00),
+        new Point2D.Double(30.902, 61.804),
+        new Point2D.Double(0.0000, 38.196),
+        new Point2D.Double(38.197, 38.196));
     // </blockquote>
+    path = createRoundedPath(vertices, CORNER_RADIUS);
     // Scale the 100x100 path down to 80x80 at once instead of scaling each coordinate
     path.transform(AffineTransform.getScaleInstance(SCALE, SCALE));
+  }
+
+  private static Path2D createRoundedPath(List<Point2D> vertices, double radius) {
+    Path2D rounded = new Path2D.Double();
+    Arc2D arc = new Arc2D.Double();
+    int size = vertices.size();
+    for (int i = 0; i < size; i++) {
+      Point2D prev = vertices.get((i + size - 1) % size);
+      Point2D next = vertices.get((i + 1) % size);
+      // Replace the corner with an arc tangent to both adjacent edges
+      arc.setArcByTangent(prev, vertices.get(i), next, radius);
+      // connect = true: add a straight line from the end of the previous arc
+      rounded.append(arc, true);
+    }
+    rounded.closePath();
+    return rounded;
   }
 
   @Override public void paintIcon(Component c, Graphics g, int x, int y) {
@@ -171,11 +198,11 @@ class StarIcon0 implements Icon {
   }
 
   @Override public int getIconWidth() {
-    return 80;
+    return SIZE;
   }
 
   @Override public int getIconHeight() {
-    return 80;
+    return SIZE;
   }
 }
 
