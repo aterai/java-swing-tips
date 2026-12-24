@@ -7,7 +7,6 @@ package example;
 import java.awt.*;
 import java.awt.event.ActionEvent;
 import java.util.Collections;
-import java.util.List;
 import java.util.Objects;
 import java.util.logging.Logger;
 import java.util.stream.Stream;
@@ -17,7 +16,6 @@ import javax.swing.event.AncestorListener;
 import javax.swing.table.TableModel;
 
 public final class MainPanel extends JPanel {
-  // private transient List<? extends RowSorter.SortKey> sortKeys = null;
   private final SpinnerNumberModel model = new SpinnerNumberModel(0, -1, 3, 1);
   private final JComboBox<SortOrder> combo = new JComboBox<>(SortOrder.values());
 
@@ -50,6 +48,8 @@ public final class MainPanel extends JPanel {
 
   private JFileChooser createFileChooser() {
     return new JFileChooser() {
+      // Do not initialize this field explicitly: the initializer runs after the
+      // super constructor and would discard the listener set in updateUI()
       private transient AncestorListener handler;
 
       @Override public void updateUI() {
@@ -64,10 +64,14 @@ public final class MainPanel extends JPanel {
   private static void setTableSortKey(JTable table, int column, SortOrder order) {
     RowSorter<? extends TableModel> sorter = table.getRowSorter();
     if (sorter != null) {
-      List<? extends RowSorter.SortKey> sortKeys = sorter.getSortKeys();
+      // An UNSORTED key is treated the same as no key, otherwise it would
+      // prevent the sort column from being changed the next time
+      boolean unsorted = sorter.getSortKeys()
+          .stream()
+          .allMatch(key -> key.getSortOrder() == SortOrder.UNSORTED);
       if (column < 0) {
         sorter.setSortKeys(Collections.emptyList());
-      } else if (sortKeys.isEmpty() && column < table.getColumnCount()) {
+      } else if (unsorted && column < table.getColumnCount()) {
         RowSorter.SortKey key = new RowSorter.SortKey(column, order);
         sorter.setSortKeys(Collections.singletonList(key));
       }
@@ -82,23 +86,19 @@ public final class MainPanel extends JPanel {
           .filter(JTable.class::isInstance)
           .map(JTable.class::cast)
           .findFirst()
-          .ifPresent(t -> {
-            int col = model.getNumber().intValue();
+          .ifPresent(table -> {
+            int column = model.getNumber().intValue();
             SortOrder order = combo.getItemAt(combo.getSelectedIndex());
-            setTableSortKey(t, col, order);
+            setTableSortKey(table, column, order);
           });
     }
 
     @Override public void ancestorRemoved(AncestorEvent e) {
-      // SwingUtils.descendants(e.getComponent())
-      //     .filter(JTable.class::isInstance)
-      //     .map(JTable.class::cast)
-      //     .findFirst()
-      //     .ifPresent(table -> sortKeys = table.getRowSorter().getSortKeys());
+      /* not needed */
     }
 
     @Override public void ancestorMoved(AncestorEvent e) {
-      // not need
+      /* not needed */
     }
   }
 
