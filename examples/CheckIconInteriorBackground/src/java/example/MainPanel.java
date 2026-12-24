@@ -21,39 +21,25 @@ public final class MainPanel extends JPanel {
   private MainPanel() {
     super(new BorderLayout());
     UIManager.put("CheckBox.foreground", Color.RED);
-    UIManager.put("RadioButton.foreground", Color.RED);
     UIManager.put("CheckBox.background", Color.GREEN);
-    UIManager.put("RadioButton.background", Color.GREEN);
     UIManager.put("CheckBox.interiorBackground", Color.BLUE);
+    UIManager.put("RadioButton.foreground", Color.RED);
+    UIManager.put("RadioButton.background", Color.GREEN);
     UIManager.put("RadioButton.interiorBackground", Color.BLUE);
 
     JCheckBox check1 = new JCheckBox("JCheckBox1", true);
     JCheckBox check2 = new JCheckBox("JCheckBox2");
     JCheckBox check3 = new JCheckBox("JCheckBox3");
-    Box box1 = Box.createHorizontalBox();
-    box1.setBorder(BorderFactory.createEmptyBorder(5, 5, 5, 5));
-    Arrays.asList(check1, check2, check3).forEach(c -> {
-      c.setOpaque(false);
-      box1.add(c);
-      box1.add(Box.createVerticalStrut(5));
-    });
 
     JRadioButton radio1 = new JRadioButton("JRadioButton1", true);
     JRadioButton radio2 = new JRadioButton("JRadioButton2");
     JRadioButton radio3 = new JRadioButton("JRadioButton3");
     ButtonGroup group = new ButtonGroup();
-    Box box2 = Box.createHorizontalBox();
-    box2.setBorder(BorderFactory.createEmptyBorder(5, 5, 5, 5));
-    Arrays.asList(radio1, radio2, radio3).forEach(c -> {
-      c.setOpaque(false);
-      group.add(c);
-      box2.add(c);
-      box2.add(Box.createVerticalStrut(5));
-    });
+    Arrays.asList(radio1, radio2, radio3).forEach(group::add);
 
     JPanel p = new JPanel(new GridLayout(2, 1, 5, 5));
-    p.add(box1);
-    p.add(box2);
+    p.add(createButtonBox(check1, check2, check3));
+    p.add(createButtonBox(radio1, radio2, radio3));
     add(p, BorderLayout.NORTH);
     add(new JScrollPane(new JTextArea(INFO)));
 
@@ -63,6 +49,17 @@ public final class MainPanel extends JPanel {
     setPreferredSize(new Dimension(320, 240));
   }
 
+  private static Box createButtonBox(AbstractButton... buttons) {
+    Box box = Box.createHorizontalBox();
+    box.setBorder(BorderFactory.createEmptyBorder(5, 5, 5, 5));
+    for (AbstractButton b : buttons) {
+      b.setOpaque(false);
+      box.add(b);
+      box.add(Box.createHorizontalGlue());
+    }
+    return box;
+  }
+
   public static void main(String[] args) {
     EventQueue.invokeLater(MainPanel::createAndShowGui);
   }
@@ -70,9 +67,10 @@ public final class MainPanel extends JPanel {
   private static void createAndShowGui() {
     try {
       UIManager.setLookAndFeel("com.sun.java.swing.plaf.windows.WindowsClassicLookAndFeel");
-    } catch (UnsupportedLookAndFeelException ignored) {
+    } catch (UnsupportedLookAndFeelException | ClassNotFoundException ignored) {
+      // Not available on this platform: continue with the default LookAndFeel
       Toolkit.getDefaultToolkit().beep();
-    } catch (ClassNotFoundException | InstantiationException | IllegalAccessException ex) {
+    } catch (InstantiationException | IllegalAccessException ex) {
       Logger.getGlobal().severe(ex::getMessage);
       return;
     }
@@ -97,7 +95,7 @@ final class LookAndFeelUtils {
     JMenu menu = new JMenu("LookAndFeel");
     ButtonGroup buttonGroup = new ButtonGroup();
     for (UIManager.LookAndFeelInfo info : UIManager.getInstalledLookAndFeels()) {
-      AbstractButton b = makeButton(info);
+      AbstractButton b = createButton(info);
       initLookAndFeelAction(info, b);
       menu.add(b);
       buttonGroup.add(b);
@@ -105,7 +103,7 @@ final class LookAndFeelUtils {
     return menu;
   }
 
-  private static AbstractButton makeButton(UIManager.LookAndFeelInfo info) {
+  private static AbstractButton createButton(UIManager.LookAndFeelInfo info) {
     boolean selected = info.getClassName().equals(lookAndFeel);
     return new JRadioButtonMenuItem(info.getName(), selected);
   }
