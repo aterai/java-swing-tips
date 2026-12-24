@@ -15,39 +15,39 @@ public final class MainPanel extends JPanel {
 
   private MainPanel() {
     super(new BorderLayout());
-    // System.out.println(UIManager.getInt("OptionPane.separatorPadding"));
-    // System.out.println(UIManager.getInsets("OptionPane.contentMargins"));
     JPanel p = new JPanel();
-    p.add(makeButton1());
-    p.add(makeButton2());
+    p.add(createDefaultButton());
+    p.add(createCustomButton());
     add(p);
-    add(makeBox(), BorderLayout.NORTH);
+    add(createSpinnerPanel(), BorderLayout.NORTH);
     setPreferredSize(new Dimension(320, 240));
   }
 
-  private JButton makeButton1() {
-    JOptionPane op = makeOptionPane();
+  private JButton createDefaultButton() {
+    JOptionPane op = createOptionPane();
     String title = "Default";
     JButton button = new JButton(title);
     button.addActionListener(e -> {
-      // int m = margin.getNumber().intValue();
-      // op.setBorder(BorderFactory.createLineBorder(Color.RED, m));
       JDialog dialog = op.createDialog(getRootPane(), title);
       dialog.setVisible(true);
+      // The dialog is modal, so it is already closed here
+      dialog.dispose();
     });
     return button;
   }
 
-  private JButton makeButton2() {
+  private JButton createCustomButton() {
     JButton button = new JButton("separatorPadding");
     button.addActionListener(e -> {
-      JDialog dialog = makeCustomOptionPane();
+      JDialog dialog = createCustomDialog();
       dialog.setVisible(true);
+      // The dialog is modal, so it is already closed here
+      dialog.dispose();
     });
     return button;
   }
 
-  private static JOptionPane makeOptionPane() {
+  private static JOptionPane createOptionPane() {
     JLabel label = new JLabel("message1");
     label.setBorder(BorderFactory.createLineBorder(Color.RED));
     Component[] msg = {label, new JTextField("22"), new JButton("333")};
@@ -55,18 +55,13 @@ public final class MainPanel extends JPanel {
         msg, JOptionPane.QUESTION_MESSAGE, JOptionPane.YES_NO_CANCEL_OPTION);
   }
 
-  private JDialog makeCustomOptionPane() {
-    JOptionPane op = makeOptionPane();
+  private JDialog createCustomDialog() {
+    JOptionPane op = createOptionPane();
     UIDefaults d = new UIDefaults();
     int p = padding.getNumber().intValue();
     d.put("OptionPane.separatorPadding", p);
     int m = margin.getNumber().intValue();
     d.put("OptionPane.contentMargins", new InsetsUIResource(m, m, m, m));
-    // Insets i = new InsetsUIResource(m, m, m, m);
-    // d.put("OptionPane:\"OptionPane.separator\".contentMargins", i);
-    // d.put("OptionPane:\"OptionPane.messageArea\".contentMargins", i);
-    // d.put("OptionPane:\"OptionPane.messageArea\":\"OptionPane.label\".contentMargins", i);
-    // d.put("OptionPane.buttonAreaBorder", BorderFactory.createMatteBorder(p, 0, 0, 0, bg));
     op.putClientProperty("Nimbus.Overrides", d);
     op.putClientProperty("Nimbus.Overrides.InheritDefaults", true);
     SwingUtilities.updateComponentTreeUI(op);
@@ -75,7 +70,7 @@ public final class MainPanel extends JPanel {
     return op.createDialog(getRootPane(), t1 + " / " + t2);
   }
 
-  private Component makeBox() {
+  private Component createSpinnerPanel() {
     GridBagConstraints c = new GridBagConstraints();
     c.gridx = 0;
     c.insets = new Insets(2, 2, 2, 0);
