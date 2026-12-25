@@ -33,7 +33,7 @@ public final class MainPanel extends JPanel {
       }
       return icn;
     }).orElseGet(MissingIcon::new);
-    JToolBar toolBar = makeToolBar();
+    JToolBar toolBar = createToolBar();
     JLabel label = new LabelWithToolBox(icon, toolBar);
     label.setBorder(BorderFactory.createCompoundBorder(
         BorderFactory.createLineBorder(new Color(0xDE_DE_DE)),
@@ -43,17 +43,16 @@ public final class MainPanel extends JPanel {
     setPreferredSize(new Dimension(320, 240));
   }
 
-  private JToolBar makeToolBar() {
+  private JToolBar createToolBar() {
     JToolBar toolBar = new TranslucentToolBar();
-    // toolBar.setLayout(new BoxLayout(toolBar, BoxLayout.X_AXIS));
     toolBar.add(Box.createGlue());
-    toolBar.add(makeToolButton("ATTACHMENT_16x16-32.png"));
+    toolBar.add(createToolButton("ATTACHMENT_16x16-32.png"));
     toolBar.add(Box.createHorizontalStrut(2));
-    toolBar.add(makeToolButton("RECYCLE BIN - EMPTY_16x16-32.png"));
+    toolBar.add(createToolButton("RECYCLE BIN - EMPTY_16x16-32.png"));
     return toolBar;
   }
 
-  private JButton makeToolButton(String name) {
+  private JButton createToolButton(String name) {
     String path = "example/" + name;
     ClassLoader cl = Thread.currentThread().getContextClassLoader();
     Image image = Optional.ofNullable(cl.getResource(path)).map(url -> {
@@ -69,24 +68,15 @@ public final class MainPanel extends JPanel {
     ImageIcon icon = new ImageIcon(image);
     JButton b = new JButton();
     b.setBorder(BorderFactory.createEmptyBorder(1, 1, 1, 1));
-    // b.addChangeListener(new ChangeListener() {
-    //   @Override public void stateChanged(ChangeEvent e) {
-    //     JButton button = (JButton) e.getSource();
-    //     ButtonModel model = button.getModel();
-    //     if (button.isRolloverEnabled() && model.isRollover()) {
-    //       button.setBorder(BorderFactory.createLineBorder(Color.WHITE));
-    //     } else {
-    //       button.setBorder(BorderFactory.createEmptyBorder(1, 1, 1, 1));
-    //     }
-    //   }
-    // });
-    b.setIcon(makeRolloverIcon(icon));
+    b.setIcon(createDimmedIcon(icon));
     b.setRolloverIcon(icon);
     b.setContentAreaFilled(false);
-    // b.setBorderPainted(false);
     b.setFocusPainted(false);
     b.setFocusable(false);
     b.setToolTipText(name);
+    // A JButton consumes mouse events, so forward the exit event to the parent as well;
+    // otherwise the tool bar stays visible when the cursor leaves directly from a button
+    b.addMouseListener(new ParentDispatchMouseListener());
     return b;
   }
 
@@ -101,7 +91,7 @@ public final class MainPanel extends JPanel {
     return bi;
   }
 
-  private static ImageIcon makeRolloverIcon(ImageIcon srcIcon) {
+  private static ImageIcon createDimmedIcon(ImageIcon srcIcon) {
     int w = srcIcon.getIconWidth();
     int h = srcIcon.getIconHeight();
     BufferedImage img = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
@@ -162,64 +152,44 @@ class TranslucentToolBar extends JToolBar {
 }
 
 class LabelWithToolBox extends JLabel {
-  public static final int DELAY = 8;
+  private static final int DELAY = 8;
   private final Timer animator = new Timer(DELAY, null);
-  private boolean isHidden;
+  private boolean expanding;
   private int counter;
-  private int yy;
+  private int visibleHeight;
   private transient ToolBoxHandler handler;
 
   protected LabelWithToolBox(Icon icon, JToolBar toolBox) {
     super(icon);
-    animator.addActionListener(e -> {
-      if (isHidden) {
-        show(toolBox);
-      } else {
-        hide(toolBox);
-      }
-      toolBox.revalidate();
-    });
+    animator.addActionListener(e -> updateToolBox(toolBox));
   }
 
-  private void show(JToolBar toolBox) {
+  private void updateToolBox(JToolBar toolBox) {
     int height = toolBox.getPreferredSize().height;
-    counter += 1;
+    // Keep the counter within the range, since the animation can be restarted
+    // even when the tool bar is already fully visible or hidden
+    counter = Math.max(0, Math.min(height, counter + (expanding ? 1 : -1)));
     double a = AnimationUtils.easeInOut(counter / (double) height);
-    yy = (int) (.5 + a * height);
+    visibleHeight = (int) (.5 + a * height);
     toolBox.setBackground(new Color(0f, 0f, 0f, (float) (.6 * a)));
-    if (yy >= height) {
-      yy = height;
+    if (counter == (expanding ? height : 0)) {
       animator.stop();
     }
-  }
-
-  private void hide(JToolBar toolBox) {
-    int height = toolBox.getPreferredSize().height;
-    counter -= 1;
-    double a = AnimationUtils.easeInOut(counter / (double) height);
-    yy = (int) (.5 + a * height);
-    toolBox.setBackground(new Color(0f, 0f, 0f, (float) (.6 * a)));
-    if (yy <= 0) {
-      yy = 0;
-      animator.stop();
-    }
+    toolBox.revalidate();
   }
 
   @Override public void updateUI() {
+    // Remove the previous listeners, since updateUI() is called on every LookAndFeel change
     removeMouseListener(handler);
-    addHierarchyListener(handler);
+    removeHierarchyListener(handler);
     super.updateUI();
     setLayout(new OverlayLayout(this) {
       @Override public void layoutContainer(Container parent) {
-        // Insets insets = parent.getInsets();
+        // Ignore the insets so that the tool bar also covers the border
         if (parent.getComponentCount() > 0) {
-          int width = parent.getWidth(); // - insets.left - insets.right;
-          int height = parent.getHeight(); // - insets.left - insets.right;
-          int x = 0; // insets.left; int y = insets.top;
-          // for (int i = 0; i < nc; i++) {
-          Component c = parent.getComponent(0); // = toolBox;
-          c.setBounds(x, height - yy, width, c.getPreferredSize().height);
-          // }
+          Component c = parent.getComponent(0); // = toolBox
+          int y = parent.getHeight() - visibleHeight;
+          c.setBounds(0, y, parent.getWidth(), c.getPreferredSize().height);
         }
       }
     });
@@ -230,15 +200,15 @@ class LabelWithToolBox extends JLabel {
 
   private final class ToolBoxHandler extends MouseAdapter implements HierarchyListener {
     @Override public void mouseEntered(MouseEvent e) {
-      if (!animator.isRunning()) { // && yy != toolBox.getPreferredSize().height) {
-        isHidden = true;
-        animator.start();
-      }
+      // Also reverses the direction if the tool bar is being hidden
+      expanding = true;
+      animator.start();
     }
 
     @Override public void mouseExited(MouseEvent e) {
-      if (!contains(e.getPoint())) { // !animator.isRunning()) {
-        isHidden = false;
+      // Ignore the exit event when the cursor moves onto a child component
+      if (!contains(e.getPoint())) {
+        expanding = false;
         animator.start();
       }
     }
@@ -277,15 +247,6 @@ final class AnimationUtils {
 
   // http://www.anima-entertainment.de/math-easein-easeout-easeinout-and-bezier-curves
   // Math: EaseIn EaseOut, EaseInOut and Bezier Curves | Anima Entertainment GmbH
-  // public static double easeIn(double t) {
-  //   // range: 0.0 <= t <= 1.0
-  //   return Math.pow(t, N);
-  // }
-
-  // public static double easeOut(double t) {
-  //   return Math.pow(t - 1d, N) + 1d;
-  // }
-
   public static double easeInOut(double t) {
     boolean isFirstHalf = t < .5;
     return isFirstHalf ? .5 * intPow(t * 2d, N) : .5 * (intPow(t * 2d - 2d, N) + 2d);
@@ -307,10 +268,6 @@ final class AnimationUtils {
     }
     return d;
   }
-
-  // public static double delta(double t) {
-  //   return 1d - Math.sin(Math.acos(t));
-  // }
 }
 
 class MissingIcon implements Icon {
