@@ -8,7 +8,6 @@ import java.awt.*;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.util.Objects;
-import java.util.Optional;
 import java.util.logging.Logger;
 import javax.swing.*;
 import javax.swing.plaf.UIResource;
@@ -21,7 +20,7 @@ import javax.swing.table.TableModel;
 public final class MainPanel extends JPanel {
   private MainPanel() {
     super(new BorderLayout());
-    TableModel model = makeModel();
+    TableModel model = createModel();
     JTable table = new RolloverTable(model);
     table.setAutoCreateRowSorter(true);
     JSplitPane split = new JSplitPane(JSplitPane.VERTICAL_SPLIT);
@@ -32,7 +31,7 @@ public final class MainPanel extends JPanel {
     setPreferredSize(new Dimension(320, 240));
   }
 
-  private static TableModel makeModel() {
+  private static TableModel createModel() {
     String[] columnNames = {"String", "Integer", "Boolean"};
     Object[][] data = {
         {"aaa", 12, true}, {"bbb", 5, false}, {"CCC", 92, true}, {"DDD", 0, false},
@@ -74,8 +73,9 @@ class RolloverTable extends JTable {
   }
 
   @Override public void updateUI() {
-    addMouseListener(highlighter);
-    addMouseMotionListener(highlighter);
+    // Remove the previous listener, since updateUI() is called on every LookAndFeel change
+    removeMouseListener(highlighter);
+    removeMouseMotionListener(highlighter);
     setDefaultRenderer(Object.class, null);
     setDefaultRenderer(Number.class, null);
     setDefaultRenderer(Boolean.class, null);
@@ -102,56 +102,29 @@ class HighlightListener extends MouseAdapter {
   private int viewColumnIndex = -1;
 
   @Override public void mouseExited(MouseEvent e) {
-    getTable(e.getComponent()).ifPresent(table -> {
-      if (viewRowIndex >= 0 && viewColumnIndex >= 0) {
-        table.repaint(table.getCellRect(viewRowIndex, viewColumnIndex, false));
-      }
-      viewRowIndex = -1;
-      viewColumnIndex = -1;
-    });
+    updateHighlightedCell((JTable) e.getComponent(), -1, -1);
   }
 
   @Override public void mouseMoved(MouseEvent e) {
+    JTable table = (JTable) e.getComponent();
     Point pt = e.getPoint();
-    final int prevRow = viewRowIndex;
-    final int prevCol = viewColumnIndex;
-    getTable(e.getComponent()).ifPresent(table -> {
-      viewRowIndex = table.rowAtPoint(pt);
-      viewColumnIndex = table.columnAtPoint(pt);
-      if (viewRowIndex < 0 || viewColumnIndex < 0) {
-        viewRowIndex = -1;
-        viewColumnIndex = -1;
-      }
-      repaintRect(table, prevRow, prevCol);
-    });
+    updateHighlightedCell(table, table.rowAtPoint(pt), table.columnAtPoint(pt));
   }
 
-  private void repaintRect(JTable table, int prevRow, int prevCol) {
-    // HyperlinkCellRenderer.java
-    // @see https://github.com/sjas/swingset3/blob/master/trunk/SwingSet3/src/com/sun/swingset3/demos/table/HyperlinkCellRenderer.java
-    if (viewRowIndex != prevRow || viewColumnIndex != prevCol) {
-      Rectangle repaintRect;
-      Rectangle prevRect = table.getCellRect(prevRow, prevCol, false);
-      if (viewRowIndex >= 0) {
-        Rectangle r = table.getCellRect(viewRowIndex, viewColumnIndex, false);
-        repaintRect = prevRow >= 0 && prevCol >= 0 ? r.union(prevRect) : r;
-      } else {
-        repaintRect = prevRect;
-      }
-      table.repaint(repaintRect);
+  // @see https://github.com/sjas/swingset3/blob/master/trunk/SwingSet3/src/com/sun/swingset3/demos/table/HyperlinkCellRenderer.java
+  private void updateHighlightedCell(JTable table, int row, int column) {
+    if (viewRowIndex != row || viewColumnIndex != column) {
+      // JTable#getCellRect(...) returns an empty rectangle if the row or column is -1,
+      // so nothing is repainted for a position outside the cells
+      table.repaint(table.getCellRect(viewRowIndex, viewColumnIndex, false));
+      viewRowIndex = row;
+      viewColumnIndex = column;
+      table.repaint(table.getCellRect(viewRowIndex, viewColumnIndex, false));
     }
   }
 
   public boolean isHighlightedCell(int row, int column) {
     return viewRowIndex == row && viewColumnIndex == column;
-  }
-
-  private static Optional<JTable> getTable(Component c) {
-    JTable table = null;
-    if (c instanceof JTable) {
-      table = (JTable) c;
-    }
-    return Optional.ofNullable(table);
   }
 }
 
@@ -170,7 +143,7 @@ class RolloverDefaultTableCellRenderer extends DefaultTableCellRenderer {
     boolean highlightedCell = highlighter.isHighlightedCell(row, column);
     String fmt = highlightedCell ? "<html><u>%s" : "%s";
     if (c instanceof JLabel) {
-      ((JLabel) c).setText(String.format(fmt, value));
+      ((JLabel) c).setText(String.format(fmt, Objects.toString(value, "")));
     }
     Color selectionFgc = table.getSelectionForeground();
     Color selectionBgc = table.getSelectionBackground();
@@ -202,18 +175,18 @@ class RolloverBooleanRenderer implements TableCellRenderer, UIResource {
 
   protected RolloverBooleanRenderer(HighlightListener highlighter) {
     this.highlighter = highlighter;
+    // The JCheckBox constructor resets the alignment set in updateUI() to LEADING
+    check.setHorizontalAlignment(SwingConstants.CENTER);
   }
 
   @Override public Component getTableCellRendererComponent(JTable table, Object value, boolean isSelected, boolean hasFocus, int row, int column) {
     check.getModel().setRollover(highlighter.isHighlightedCell(row, column));
-    check.setHorizontalAlignment(SwingConstants.CENTER);
     if (isSelected) {
       check.setForeground(table.getSelectionForeground());
       check.setBackground(table.getSelectionBackground());
     } else {
       check.setForeground(table.getForeground());
       check.setBackground(table.getBackground());
-      // setBackground(row % 2 == 0 ? table.getBackground() : Color.WHITE); // Nimbus
     }
     check.setSelected(Objects.equals(value, true));
     return check;
@@ -223,7 +196,6 @@ class RolloverBooleanRenderer implements TableCellRenderer, UIResource {
 class CellCheckBox extends JCheckBox {
   @Override public void updateUI() {
     super.updateUI();
-    // setHorizontalAlignment(SwingConstants.CENTER);
     setBorderPainted(true);
     setRolloverEnabled(true);
     setOpaque(true);
@@ -243,20 +215,12 @@ class CellCheckBox extends JCheckBox {
   }
 
   @Override protected void firePropertyChange(String propertyName, Object ov, Object nv) {
-    // System.out.println(propertyName);
-    // if (propertyName == "border" ||
-    //     ((propertyName == "font" || propertyName == "foreground") && ov != nv)) {
-    //   super.firePropertyChange(propertyName, ov, nv);
-    // }
+    /* Overridden for performance reasons. */
   }
 
   @Override public void firePropertyChange(String propertyName, boolean ov, boolean nv) {
     /* Overridden for performance reasons. */
   }
-
-  // @Override public void repaint(long tm, int x, int y, int width, int height) {
-  //   /* Overridden for performance reasons. */
-  // }
 
   @Override public void repaint() {
     /* Overridden for performance reasons. */
