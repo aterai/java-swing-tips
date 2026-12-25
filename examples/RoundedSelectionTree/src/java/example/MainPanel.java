@@ -13,6 +13,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.logging.Logger;
 import javax.swing.*;
+import javax.swing.event.TreeSelectionListener;
 import javax.swing.plaf.nimbus.AbstractRegionPainter;
 import javax.swing.tree.DefaultTreeCellRenderer;
 
@@ -61,6 +62,7 @@ public final class MainPanel extends JPanel {
 
 class RoundedSelectionTree extends JTree {
   private static final Color SELECTED_COLOR = new Color(0xC8_00_78_D7, true);
+  private transient TreeSelectionListener selectionHandler;
 
   @Override protected void paintComponent(Graphics g) {
     int[] selectionRows = getSelectionRows();
@@ -79,23 +81,16 @@ class RoundedSelectionTree extends JTree {
         Rectangle r = a.getBounds();
         g2.fillRoundRect(r.x, r.y, r.width - 1, r.height - 1, arc, arc);
       }
-      // if (hasFocus()) {
-      //   Optional.ofNullable(getLeadSelectionPath()).ifPresent(p -> {
-      //     Rectangle r = getRowBounds(getRowForPath(p));
-      //     g2.setPaint(SELECTED_COLOR.darker());
-      //     g2.drawRoundRect(0, r.y, getWidth() - 1, r.height - 1, arc, arc);
-      //   });
-      // }
       g2.dispose();
     }
     super.paintComponent(g);
   }
 
   // Decompose a multi-loop Area into a list of single-loop Areas.
-  private static List<Area> splitIntoSingleLoopAreas(Area rect) {
+  private static List<Area> splitIntoSingleLoopAreas(Area area) {
     List<Area> subAreas = new ArrayList<>();
     Path2D path = new Path2D.Double();
-    PathIterator pi = rect.getPathIterator(null);
+    PathIterator pi = area.getPathIterator(null);
     double[] coords = new double[6];
     while (!pi.isDone()) {
       switch (pi.currentSegment(coords)) {
@@ -125,8 +120,8 @@ class RoundedSelectionTree extends JTree {
   }
 
   @Override public void updateUI() {
+    removeTreeSelectionListener(selectionHandler);
     super.updateUI();
-    UIManager.put("Tree.repaintWholeRow", true);
     setCellRenderer(new TransparentTreeCellRenderer());
     setOpaque(false);
     setRowHeight(20);
@@ -135,7 +130,10 @@ class RoundedSelectionTree extends JTree {
     d.put(key, new TransparentTreeCellPainter());
     putClientProperty("Nimbus.Overrides", d);
     putClientProperty("Nimbus.Overrides.InheritDefaults", false);
-    addTreeSelectionListener(e -> repaint());
+    // Repaint the entire tree because the rounded corners of the adjacent rows,
+    // whose selection state does not change, may also need to be updated.
+    selectionHandler = e -> repaint();
+    addTreeSelectionListener(selectionHandler);
   }
 }
 
