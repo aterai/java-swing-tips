@@ -8,6 +8,7 @@ import java.awt.*;
 import java.util.logging.Logger;
 import javax.swing.*;
 import javax.swing.border.Border;
+import javax.swing.event.ChangeListener;
 
 public final class MainPanel extends JPanel {
   private MainPanel() {
@@ -23,8 +24,6 @@ public final class MainPanel extends JPanel {
     tabs.addTab("JTextArea", new ColorIcon(Color.GREEN), new JScrollPane(new JTextArea()));
     tabs.addTab("JTable", new ColorIcon(Color.BLUE), new JScrollPane(new JTable(8, 3)));
     tabs.addTab("JSplitPane", new ColorIcon(Color.ORANGE), new JSplitPane());
-    tabs.setSelectedIndex(-1);
-    EventQueue.invokeLater(() -> tabs.setSelectedIndex(0));
 
     add(tabs);
     setPreferredSize(new Dimension(320, 240));
@@ -55,51 +54,41 @@ public final class MainPanel extends JPanel {
 class UnderlineFocusTabbedPane extends JTabbedPane {
   private static final Color ALPHA_ZERO = new Color(0x0, true);
   private static final Color SELECTION_COLOR = new Color(0x00_AA_FF);
+  private transient ChangeListener tabChangeHandler;
 
   protected UnderlineFocusTabbedPane() {
     super();
   }
 
   @Override public void updateUI() {
-    UIManager.put("TabbedPane.focus", new Color(0x0, true));
+    removeChangeListener(tabChangeHandler);
+    // Hide the default dotted focus rectangle with a fully transparent color
+    UIManager.put("TabbedPane.focus", ALPHA_ZERO);
     super.updateUI();
-    // if (getUI() instanceof WindowsTabbedPaneUI) {
-    //   setUI(new WindowsTabbedPaneUI() {
-    //     @Override protected void paintFocusIndicator(Graphics g, int tabPlacement, Rectangle[] rects, int tabIndex, Rectangle iconRect, Rectangle textRect, boolean isSelected) {
-    //       super.paintFocusIndicator(
-    //           g, tabPlacement, rects, tabIndex, iconRect, textRect, false);
-    //     }
-    //   });
-    // } else {
-    //   setUI(new BasicTabbedPaneUI() {
-    //     @Override protected void paintFocusIndicator(Graphics g, int tabPlacement, Rectangle[] rects, int tabIndex, Rectangle iconRect, Rectangle textRect, boolean isSelected) {
-    //       super.paintFocusIndicator(
-    //           g, tabPlacement, rects, tabIndex, iconRect, textRect, false);
-    //     }
-    //   });
-    // }
-    addChangeListener(e -> updateTabBorder((JTabbedPane) e.getSource()));
+    tabChangeHandler = e -> updateTabBorder((JTabbedPane) e.getSource());
+    addChangeListener(tabChangeHandler);
   }
 
   private static void updateTabBorder(JTabbedPane tabs) {
-    int tabCount = tabs.getTabCount();
-    if (tabCount > 0) {
-      int selectedIndex = tabs.getSelectedIndex();
-      for (int i = 0; i < tabCount; i++) {
-        Component c = tabs.getTabComponentAt(i);
-        if (c instanceof JComponent) {
-          Color color = i == selectedIndex ? SELECTION_COLOR : ALPHA_ZERO;
-          Border b = BorderFactory.createMatteBorder(0, 0, 3, 0, color);
-          ((JComponent) c).setBorder(b);
-        }
+    int selectedIndex = tabs.getSelectedIndex();
+    for (int i = 0; i < tabs.getTabCount(); i++) {
+      Component c = tabs.getTabComponentAt(i);
+      if (c instanceof JComponent) {
+        Color color = i == selectedIndex ? SELECTION_COLOR : ALPHA_ZERO;
+        Border b = BorderFactory.createMatteBorder(0, 0, 3, 0, color);
+        ((JComponent) c).setBorder(b);
       }
     }
   }
 
-  @Override public void insertTab(String title, Icon icon, Component component, String tip, int index) {
+  @Override public void insertTab(
+      String title, Icon icon, Component component, String tip, int index) {
     super.insertTab(title, icon, component, tip, index);
     JLabel label = new JLabel(title, icon, CENTER);
     setTabComponentAt(index, label);
+    // The first tab is selected inside super.insertTab(...) before its tab
+    // component is set, so the border must also be updated here
+    updateTabBorder(this);
   }
 }
 
