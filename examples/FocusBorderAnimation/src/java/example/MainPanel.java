@@ -5,7 +5,6 @@
 package example;
 
 import java.awt.*;
-import java.awt.event.ActionEvent;
 import java.awt.event.FocusEvent;
 import java.awt.event.FocusListener;
 import java.awt.geom.Path2D;
@@ -20,19 +19,19 @@ import javax.swing.border.EmptyBorder;
 public final class MainPanel extends JPanel {
   private MainPanel() {
     super(new BorderLayout());
-    JTextField field1 = makeTextField("Animated Border 1");
+    JTextField field1 = createTextField("Animated Border 1");
     field1.setBorder(new AnimatedBorder(field1));
 
-    JTextField field2 = makeTextField("Animated Border 2");
+    JTextField field2 = createTextField("Animated Border 2");
     field2.setBorder(new AnimatedBorder(field2));
 
-    JTextField field3 = makeTextField("Animated Border 3");
+    JTextField field3 = createTextField("Animated Border 3");
     field3.setEnabled(false);
     field3.setBorder(new AnimatedBorder(field3));
 
     Box box = Box.createVerticalBox();
     box.setBorder(BorderFactory.createEmptyBorder(20, 20, 20, 20));
-    box.add(makeTextField("Default Border"));
+    box.add(createTextField("Default Border"));
     box.add(Box.createVerticalStrut(30));
     box.add(field1);
     box.add(Box.createVerticalStrut(10));
@@ -43,7 +42,7 @@ public final class MainPanel extends JPanel {
     setPreferredSize(new Dimension(320, 240));
   }
 
-  private static JTextField makeTextField(String text) {
+  private static JTextField createTextField(String text) {
     JTextField field = new JTextField(text, 32);
     field.setOpaque(false);
     return field;
@@ -75,63 +74,37 @@ class AnimatedBorder extends EmptyBorder {
   private static final int BOTTOM_SPACE = 20;
   private static final double PLAY_TIME = 300d;
   private static final int BORDER = 4;
-  private final Timer animator = new Timer(10, null);
+  private static final int DIVISIONS = 50;
+  private final Timer animator;
   private final transient Stroke stroke = new BasicStroke(BORDER);
   private final transient Stroke bottomStroke = new BasicStroke(BORDER / 2f);
-  private long startTime = -1L;
-  private final transient List<Point2D> points = new ArrayList<>();
-  private final Path2D borderPath = new Path2D.Double();
+  private long startTime;
+  private double progress;
 
   protected AnimatedBorder(JComponent c) {
     super(BORDER, BORDER, BORDER + BOTTOM_SPACE, BORDER);
-    animator.addActionListener(e -> animation(c, e));
+    animator = new Timer(10, e -> updateProgress(c));
     c.addFocusListener(new FocusListener() {
       @Override public void focusGained(FocusEvent e) {
-        Rectangle r = c.getBounds();
-        r.height -= BOTTOM_SPACE + 1;
-        Path2D p = new Path2D.Double();
-        p.moveTo(r.getWidth(), r.getHeight());
-        p.lineTo(r.getWidth(), 0d);
-        p.lineTo(0d, 0d);
-        p.lineTo(0d, r.getHeight());
-        p.closePath();
-        makePointList(p, points);
-        animator.start();
+        startTime = System.currentTimeMillis();
+        progress = 0d;
+        animator.restart();
       }
 
       @Override public void focusLost(FocusEvent e) {
-        points.clear();
-        borderPath.reset();
+        animator.stop();
+        progress = 0d;
         c.repaint();
       }
     });
   }
 
-  private void animation(JComponent c, ActionEvent e) {
-    if (startTime < 0) {
-      startTime = System.currentTimeMillis();
-    }
+  private void updateProgress(Component c) {
     long playTime = System.currentTimeMillis() - startTime;
-    double progress = playTime / PLAY_TIME;
-    boolean stop = progress > 1d || points.isEmpty();
-    if (stop) {
-      startTime = -1L;
-      ((Timer) e.getSource()).stop();
-    } else {
-      Point2D pos = new Point2D.Double();
-      pos.setLocation(points.get(0));
-      // Java 21: pos.setLocation(points.getFirst());
-      borderPath.reset();
-      borderPath.moveTo(pos.getX(), pos.getY());
-      int size = points.size();
-      int idx = Math.min(Math.max(0, (int) (size * progress)), size - 1);
-      // Java 21: int idx = Math.clamp((int) (size * progress), 0, size - 1);
-      for (int i = 0; i <= idx; i++) {
-        pos.setLocation(points.get(i));
-        borderPath.lineTo(pos.getX(), pos.getY());
-        borderPath.moveTo(pos.getX(), pos.getY());
-      }
-      borderPath.closePath();
+    // Clamp to 1.0 so that the last frame always draws the whole path
+    progress = Math.min(playTime / PLAY_TIME, 1d);
+    if (playTime >= PLAY_TIME) {
+      animator.stop();
     }
     c.repaint();
   }
@@ -143,41 +116,49 @@ class AnimatedBorder extends EmptyBorder {
     g2.translate(x, y);
     g2.setStroke(bottomStroke);
     g2.drawLine(0, h - BOTTOM_SPACE, w - 1, h - BOTTOM_SPACE);
-    g2.setStroke(stroke);
-    g2.draw(borderPath);
+    boolean started = progress > 0d;
+    if (started) {
+      // Create the path from the current size to follow the component resizing
+      g2.setStroke(stroke);
+      g2.draw(createBorderPath(w, h - BOTTOM_SPACE - 1d, progress));
+    }
     g2.dispose();
   }
 
-  public static void makePointList(Shape shape, List<Point2D> points) {
-    points.clear();
+  private static Path2D createBorderPath(double w, double h, double progress) {
+    Path2D edges = new Path2D.Double();
+    edges.moveTo(w, h);
+    edges.lineTo(w, 0d);
+    edges.lineTo(0d, 0d);
+    edges.lineTo(0d, h);
+    List<Point2D> points = createPointList(edges);
+    int lastIndex = (int) ((points.size() - 1) * progress);
+    Path2D path = new Path2D.Double();
+    path.moveTo(w, h);
+    points.subList(0, lastIndex + 1).forEach(p -> path.lineTo(p.getX(), p.getY()));
+    return path;
+  }
+
+  private static List<Point2D> createPointList(Shape shape) {
+    List<Point2D> points = new ArrayList<>();
     PathIterator pi = shape.getPathIterator(null, .01);
     Point2D prev = new Point2D.Double();
-    double delta = .02;
-    double threshold = 2d;
     double[] coords = new double[6];
     while (!pi.isDone()) {
-      int pathSegmentType = pi.currentSegment(coords);
+      int segmentType = pi.currentSegment(coords);
       Point2D current = createPoint(coords[0], coords[1]);
-      if (pathSegmentType == PathIterator.SEG_MOVETO) {
+      if (segmentType == PathIterator.SEG_MOVETO) {
         points.add(current);
-        prev.setLocation(current);
-      } else if (pathSegmentType == PathIterator.SEG_LINETO) {
-        double distance = prev.distance(current);
-        double fraction = delta;
-        if (distance > threshold) {
-          Point2D p = interpolate(prev, current, fraction);
-          while (distance > prev.distance(p)) {
-            points.add(p);
-            fraction += delta;
-            p = interpolate(prev, current, fraction);
-          }
-        } else {
-          points.add(current);
+      } else if (segmentType == PathIterator.SEG_LINETO) {
+        // Each edge has the same number of points, including its end point
+        for (int i = 1; i <= DIVISIONS; i++) {
+          points.add(interpolate(prev, current, i / (double) DIVISIONS));
         }
-        prev.setLocation(current);
       }
+      prev.setLocation(current);
       pi.next();
     }
+    return points;
   }
 
   private static Point2D createPoint(double x, double y) {
