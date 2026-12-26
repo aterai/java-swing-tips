@@ -18,6 +18,9 @@ public final class MainPanel extends JPanel {
     super(new BorderLayout());
     JTree tree = new JTree() {
       @Override public void updateUI() {
+        // Keep the JTree non-editable until the renderer and editor are set, otherwise
+        // BasicTreeUI creates default editors whose TreeSelectionListeners remain in it
+        setEditable(false);
         setCellRenderer(null);
         setCellEditor(null);
         super.updateUI();

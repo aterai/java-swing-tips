@@ -44,18 +44,21 @@ public final class MainPanel extends JPanel {
 
     JTree tree = new JTree(treeModel) {
       @Override public void updateUI() {
+        // Keep the JTree non-editable until the renderer and editor are set, otherwise
+        // BasicTreeUI creates default editors whose TreeSelectionListeners remain in it
+        setEditable(false);
         setCellRenderer(null);
         setCellEditor(null);
         super.updateUI();
         // ???#1: JDK 1.6.0 bug??? Nimbus LnF
         setCellRenderer(new FileTreeCellRenderer(fileSystemView));
         setCellEditor(new CheckBoxNodeEditor(fileSystemView));
+        setEditable(true);
       }
     };
     tree.setRootVisible(false);
     tree.addTreeSelectionListener(new FolderSelectionListener(fileSystemView));
 
-    tree.setEditable(true);
     tree.setBorder(BorderFactory.createEmptyBorder(4, 4, 4, 4));
 
     tree.expandRow(0);

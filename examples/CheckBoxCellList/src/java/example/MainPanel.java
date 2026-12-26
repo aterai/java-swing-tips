@@ -29,21 +29,24 @@ public final class MainPanel extends JPanel {
 
     JTree list3 = new JTree() {
       @Override public void updateUI() {
+        // Keep the JTree non-editable until the renderer and editor are set, otherwise
+        // BasicTreeUI creates default editors whose TreeSelectionListeners remain in it
+        setEditable(false);
         setCellRenderer(null);
         setCellEditor(null);
         super.updateUI();
-        setEditable(true);
         setRootVisible(false);
         setShowsRootHandles(false);
         setCellRenderer(new CheckBoxNodeRenderer());
         setCellEditor(new CheckBoxNodeEditor());
+        setEditable(true);
       }
     };
 
     JPanel p = new JPanel(new GridLayout(1, 3));
-    p.add(makeTitledPanel("Box", new JScrollPane(list1)));
-    p.add(makeTitledPanel("JList", new JScrollPane(list2)));
-    p.add(makeTitledPanel("JTree", new JScrollPane(list3)));
+    p.add(createTitledPanel("Box", new JScrollPane(list1)));
+    p.add(createTitledPanel("JList", new JScrollPane(list2)));
+    p.add(createTitledPanel("JTree", new JScrollPane(list3)));
 
     DefaultMutableTreeNode root = new DefaultMutableTreeNode("JTree");
     Stream.of("1", "22", "333", "4444", "55555", "6666", "777", "88", "9", "00")
@@ -62,7 +65,7 @@ public final class MainPanel extends JPanel {
     setPreferredSize(new Dimension(320, 240));
   }
 
-  private static Component makeTitledPanel(String title, Component c) {
+  private static Component createTitledPanel(String title, Component c) {
     JPanel p = new JPanel(new BorderLayout());
     p.setBorder(BorderFactory.createTitledBorder(title));
     p.add(c);

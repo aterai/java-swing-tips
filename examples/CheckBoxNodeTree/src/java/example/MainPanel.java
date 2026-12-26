@@ -25,8 +25,11 @@ import javax.swing.tree.TreePath;
 public final class MainPanel extends JPanel {
   private MainPanel() {
     super(new BorderLayout());
+    // Keep the JTree non-editable in updateUI() until the renderer and editor are set,
+    // otherwise BasicTreeUI creates default editors whose TreeSelectionListeners remain
     JTree tree = new JTree() {
       @Override public void updateUI() {
+        setEditable(false);
         setCellRenderer(null);
         setCellEditor(null);
         super.updateUI();

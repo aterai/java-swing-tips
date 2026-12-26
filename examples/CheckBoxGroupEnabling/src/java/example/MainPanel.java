@@ -35,7 +35,7 @@ public final class MainPanel extends JPanel {
     super(new GridLayout(1, 2));
     Box verticalBox = Box.createVerticalBox();
     Map<String, Component> map = new ConcurrentHashMap<>();
-    JTree tree = makeTree();
+    JTree tree = createTree();
     TreeModel model = tree.getModel();
     DefaultMutableTreeNode root = (DefaultMutableTreeNode) model.getRoot();
     // Java 9: Collections.list(root.preorderEnumeration()).stream()
@@ -52,8 +52,8 @@ public final class MainPanel extends JPanel {
 
     JPanel p = new JPanel(new BorderLayout());
     p.add(verticalBox, BorderLayout.NORTH);
-    add(makeTitledPanel("Box", new JScrollPane(p)));
-    add(makeTitledPanel("JTree", new JScrollPane(tree)));
+    add(createTitledPanel("Box", new JScrollPane(p)));
+    add(createTitledPanel("JTree", new JScrollPane(tree)));
     setPreferredSize(new Dimension(320, 240));
   }
 
@@ -74,10 +74,10 @@ public final class MainPanel extends JPanel {
       });
     }
     c.setEnabled(!n.isLeaf());
-    box.add(makeLevelBox(n, c));
+    box.add(createLevelBox(n, c));
   }
 
-  private static Box makeLevelBox(DefaultMutableTreeNode n, Component c) {
+  private static Box createLevelBox(DefaultMutableTreeNode n, Component c) {
     Box box = Box.createHorizontalBox();
     box.add(Box.createHorizontalStrut((n.getLevel() - 1) * 16));
     box.setAlignmentX(LEFT_ALIGNMENT);
@@ -85,7 +85,7 @@ public final class MainPanel extends JPanel {
     return box;
   }
 
-  private static JTree makeTree() {
+  private static JTree createTree() {
     JTree tree = new CheckBoxTree();
     int row = 0;
     while (row < tree.getRowCount()) {
@@ -105,7 +105,7 @@ public final class MainPanel extends JPanel {
     return tree;
   }
 
-  private static Component makeTitledPanel(String title, Component c) {
+  private static Component createTitledPanel(String title, Component c) {
     JPanel p = new JPanel(new BorderLayout());
     p.setBorder(BorderFactory.createTitledBorder(title));
     p.add(c);
@@ -164,14 +164,17 @@ class CheckBoxNode {
 
 class CheckBoxTree extends JTree {
   @Override public void updateUI() {
+    // Keep the JTree non-editable until the renderer and editor are set, otherwise
+    // BasicTreeUI creates default editors whose TreeSelectionListeners remain in it
+    setEditable(false);
     setCellRenderer(null);
     setCellEditor(null);
     super.updateUI();
-    setEditable(true);
     setRootVisible(false);
     setShowsRootHandles(false);
     setCellRenderer(new CheckBoxNodeRenderer());
     setCellEditor(new CheckBoxNodeEditor());
+    setEditable(true);
   }
 
   @Override public boolean isPathEditable(TreePath path) {
