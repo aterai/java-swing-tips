@@ -32,11 +32,22 @@ public final class MainPanel extends JPanel {
     leaf.add(new DefaultMutableTreeNode(new PluginNode("Plugin 3A", model2)));
     leaf.add(new DefaultMutableTreeNode(new PluginNode("Plugin 3B", model2)));
 
-    JTree tree = new JTree(root);
+    JTree tree = new JTree(root) {
+      @Override public void updateUI() {
+        // BasicTreeUI does not remove its CellEditorListener from a custom cell editor
+        // when it is uninstalled, so make the JTree non-editable while the UI is replaced
+        boolean editable = isEditable();
+        setEditable(false);
+        super.updateUI();
+        setEditable(editable);
+      }
+    };
     tree.setRowHeight(0);
-    tree.setEditable(true);
     tree.setCellRenderer(new PluginCellRenderer(new JComboBox<>()));
+    // Set the editor first, otherwise setEditable(true) creates a default editor
+    // whose TreeSelectionListener remains in this JTree
     tree.setCellEditor(new PluginCellEditor(new JComboBox<>()));
+    tree.setEditable(true);
 
     JTextArea textArea = new JTextArea(5, 1);
     tree.getModel().addTreeModelListener(new InfoTreeModelListener(textArea));

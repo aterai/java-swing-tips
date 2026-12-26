@@ -20,7 +20,16 @@ import javax.swing.tree.TreePath;
 public final class MainPanel extends JPanel {
   private MainPanel() {
     super(new BorderLayout());
-    JTree tree = new JTree();
+    JTree tree = new JTree() {
+      @Override public void updateUI() {
+        // BasicTreeUI does not remove its CellEditorListener from a custom cell editor
+        // when it is uninstalled, so make the JTree non-editable while the UI is replaced
+        boolean editable = isEditable();
+        setEditable(false);
+        super.updateUI();
+        setEditable(editable);
+      }
+    };
 
     // UIManager.put("PopupMenu.consumeEventOnClose", Boolean.FALSE);
     // tree.addMouseListener(new MouseAdapter() {

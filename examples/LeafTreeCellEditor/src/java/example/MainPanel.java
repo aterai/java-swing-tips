@@ -28,7 +28,16 @@ public final class MainPanel extends JPanel {
       }
     });
 
-    JTree tree2 = new JTree();
+    JTree tree2 = new JTree() {
+      @Override public void updateUI() {
+        // BasicTreeUI does not remove its CellEditorListener from a custom cell editor
+        // when it is uninstalled, so make the JTree non-editable while the UI is replaced
+        boolean editable = isEditable();
+        setEditable(false);
+        super.updateUI();
+        setEditable(editable);
+      }
+    };
     tree2.setCellEditor(createLeafTreeCellEditor(tree2));
     tree2.setEditable(true);
 
