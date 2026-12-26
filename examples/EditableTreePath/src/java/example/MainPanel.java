@@ -11,6 +11,7 @@ import java.util.EventObject;
 import java.util.Optional;
 import java.util.logging.Logger;
 import javax.swing.*;
+import javax.swing.event.TreeSelectionListener;
 import javax.swing.tree.DefaultMutableTreeNode;
 import javax.swing.tree.DefaultTreeCellEditor;
 import javax.swing.tree.DefaultTreeCellRenderer;
@@ -30,9 +31,12 @@ public final class MainPanel extends JPanel {
 
     JTree tree = new JTree() {
       @Override public void updateUI() {
+        removeEditorSelectionListener(this);
         super.updateUI();
-        setEditable(true);
+        // Set the editor first, otherwise setEditable(true) creates a default editor
+        // whose TreeSelectionListener remains in this JTree
         setCellEditor(createTreeCellEditor(this));
+        setEditable(true);
       }
 
       @Override public boolean isPathEditable(TreePath path) {
@@ -62,6 +66,14 @@ public final class MainPanel extends JPanel {
       appendLog(String.format("  getLevel: %d", lv));
     }
     return isLeaf;
+  }
+
+  // DefaultTreeCellEditor registers itself as a TreeSelectionListener of the JTree
+  private static void removeEditorSelectionListener(JTree tree) {
+    TreeCellEditor editor = tree.getCellEditor();
+    if (editor instanceof TreeSelectionListener) {
+      tree.removeTreeSelectionListener((TreeSelectionListener) editor);
+    }
   }
 
   private TreeCellEditor createTreeCellEditor(JTree tree) {

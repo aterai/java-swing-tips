@@ -16,9 +16,14 @@ import javax.swing.*;
 
 public final class MainPanel extends JPanel {
   private final JFileChooser fileChooser = new JFileChooser() {
+    private ImagePreview preview;
+
     @Override public void updateUI() {
+      // Remove the previous listener so that it does not pile up on every LookAndFeel change
+      removePropertyChangeListener(preview);
       super.updateUI();
-      setAccessory(new ImagePreview(this));
+      preview = new ImagePreview(this);
+      setAccessory(preview);
     }
   };
 
@@ -75,6 +80,8 @@ class ImagePreview extends JComponent implements PropertyChangeListener {
 
   protected ImagePreview(JFileChooser chooser) {
     super();
+    // Keep showing the preview of the selected file after the LookAndFeel is changed
+    thumbnail = createThumbnail(chooser.getSelectedFile());
     chooser.addPropertyChangeListener(this);
   }
 
@@ -82,26 +89,21 @@ class ImagePreview extends JComponent implements PropertyChangeListener {
     return new Dimension(PREVIEW_WIDTH + PREVIEW_MARGIN * 2, 50);
   }
 
-  private static ImageIcon getImageThumbnail(File file) {
+  private static ImageIcon createThumbnail(File file) {
     return Optional.ofNullable(file)
         .map(File::getPath)
         .map(ImageIcon::new)
-        .map(i -> {
-          int w = i.getIconWidth();
-          return w > PREVIEW_WIDTH ? getScaledImageIcon(i, PREVIEW_WIDTH / (float) w) : i;
-        })
+        .map(i -> i.getIconWidth() > PREVIEW_WIDTH ? createScaledIcon(i) : i)
         .orElse(null);
   }
 
-  private static ImageIcon getScaledImageIcon(ImageIcon icon, float scale) {
-    // Image img = icon.getImage().getScaledInstance(PREVIEW_WIDTH, -1, Image.SCALE_DEFAULT);
-    // The Perils of Image.getScaledInstance() | Java.net
-    // <del>http://today.java.net/pub/a/today/2007/04/03/perils-of-image-getscaledinstance.html</del>
-    // The Perils of Image.getScaledInstance() Blog | Oracle Community
-    // https://community.oracle.com/docs/DOC-983611
-    // float scale = PREVIEW_WIDTH / (float) icon.getIconWidth();
-    int newW = Math.round(icon.getIconWidth() * scale);
-    int newH = Math.round(icon.getIconHeight() * scale);
+  // The Perils of Image.getScaledInstance() Blog | Oracle Community
+  // https://community.oracle.com/docs/DOC-983611
+  private static ImageIcon createScaledIcon(ImageIcon icon) {
+    float scale = PREVIEW_WIDTH / (float) icon.getIconWidth();
+    int newW = PREVIEW_WIDTH;
+    // The height of a very wide image may be rounded to 0
+    int newH = Math.max(1, Math.round(icon.getIconHeight() * scale));
     BufferedImage img = new BufferedImage(newW, newH, BufferedImage.TYPE_INT_ARGB);
     Graphics2D g2 = img.createGraphics();
     g2.setRenderingHint(
@@ -113,27 +115,23 @@ class ImagePreview extends JComponent implements PropertyChangeListener {
 
   @Override public void propertyChange(PropertyChangeEvent e) {
     String name = e.getPropertyName();
-    boolean update = false;
-    File file = null;
     if (JFileChooser.SELECTED_FILE_CHANGED_PROPERTY.equals(name)) {
-      file = (File) e.getNewValue();
-      update = true;
+      updateThumbnail((File) e.getNewValue());
     } else if (JFileChooser.DIRECTORY_CHANGED_PROPERTY.equals(name)) {
-      update = true;
+      updateThumbnail(null);
     }
-    if (update) {
-      thumbnail = getImageThumbnail(file);
-      if (isShowing()) {
-        repaint();
-      }
-    }
+  }
+
+  private void updateThumbnail(File file) {
+    thumbnail = createThumbnail(file);
+    repaint();
   }
 
   @Override protected void paintComponent(Graphics g) {
     super.paintComponent(g);
     if (Objects.nonNull(thumbnail)) {
-      int x = Math.max(PREVIEW_MARGIN, getWidth() / 2 - thumbnail.getIconWidth() / 2);
-      int y = Math.max(0, getHeight() / 2 - thumbnail.getIconHeight() / 2);
+      int x = Math.max(PREVIEW_MARGIN, (getWidth() - thumbnail.getIconWidth()) / 2);
+      int y = Math.max(0, (getHeight() - thumbnail.getIconHeight()) / 2);
       thumbnail.paintIcon(this, g, x, y);
     }
   }
@@ -151,7 +149,7 @@ final class LookAndFeelUtils {
     JMenu menu = new JMenu("LookAndFeel");
     ButtonGroup buttonGroup = new ButtonGroup();
     for (UIManager.LookAndFeelInfo info : UIManager.getInstalledLookAndFeels()) {
-      AbstractButton b = makeButton(info);
+      AbstractButton b = createButton(info);
       initLookAndFeelAction(info, b);
       menu.add(b);
       buttonGroup.add(b);
@@ -159,7 +157,7 @@ final class LookAndFeelUtils {
     return menu;
   }
 
-  private static AbstractButton makeButton(UIManager.LookAndFeelInfo info) {
+  private static AbstractButton createButton(UIManager.LookAndFeelInfo info) {
     boolean selected = info.getClassName().equals(lookAndFeel);
     return new JRadioButtonMenuItem(info.getName(), selected);
   }

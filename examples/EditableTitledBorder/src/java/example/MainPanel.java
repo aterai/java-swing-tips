@@ -33,8 +33,9 @@ public final class MainPanel extends JPanel {
       @Override public void updateUI() {
         Border b = getBorder();
         String title = "JTree 111111111111111";
-        if (b instanceof TitledBorder) {
-          title = ((TitledBorder) b).getTitle();
+        if (b instanceof EditableTitledBorder) {
+          title = ((EditableTitledBorder) b).getTitle();
+          ((EditableTitledBorder) b).uninstall();
         }
         setBorder(null);
         super.updateUI();
@@ -46,8 +47,9 @@ public final class MainPanel extends JPanel {
       @Override public void updateUI() {
         Border b = getBorder();
         String title = "JTextArea";
-        if (b instanceof TitledBorder) {
-          title = ((TitledBorder) b).getTitle();
+        if (b instanceof EditableTitledBorder) {
+          title = ((EditableTitledBorder) b).getTitle();
+          ((EditableTitledBorder) b).uninstall();
         }
         setBorder(null);
         super.updateUI();
@@ -87,28 +89,14 @@ public final class MainPanel extends JPanel {
 class EditableTitledBorder extends TitledBorder {
   private final JTextField editor = new JTextField();
   private final JLabel renderer = new JLabel();
-  private final Rectangle rect = new Rectangle();
   private final Container glassPane = new EditorGlassPane();
   private final Component comp;
-
-  private final Action startEditing = new AbstractAction() {
-    @Override public void actionPerformed(ActionEvent e) {
-      if (comp instanceof JComponent) {
-        Optional.ofNullable(((JComponent) comp).getRootPane())
-            .ifPresent(r -> r.setGlassPane(glassPane));
+  private final transient MouseListener titleClickHandler = new MouseAdapter() {
+    @Override public void mouseClicked(MouseEvent e) {
+      boolean isDoubleClick = e.getClickCount() >= 2;
+      if (isDoubleClick && getTitleBounds(e.getComponent()).contains(e.getPoint())) {
+        startEditing();
       }
-      Point p = SwingUtilities.convertPoint(comp, rect.getLocation(), glassPane);
-      rect.setLocation(p);
-      // Insets i = editor.getInsets();
-      // rect.grow(i.top + i.bottom, i.left + i.right);
-      rect.grow(2, 2);
-      editor.setBounds(rect);
-      editor.setText(getTitle());
-      glassPane.removeAll();
-      glassPane.add(editor);
-      glassPane.setVisible(true);
-      editor.selectAll();
-      editor.requestFocusInWindow();
     }
   };
   private final Action renameTitle = new AbstractAction() {
@@ -125,14 +113,6 @@ class EditableTitledBorder extends TitledBorder {
     this(null, title, LEADING, DEFAULT_POSITION, null, null, c);
   }
 
-  // protected EditableTitledBorder(Border border, Component c) {
-  //   this(border, "", LEADING, DEFAULT_POSITION, null, null, c);
-  // }
-
-  // protected EditableTitledBorder(Border border, String title, Component c) {
-  //   this(border, title, LEADING, DEFAULT_POSITION, null, null, c);
-  // }
-
   protected EditableTitledBorder(
       Border border,
       String title,
@@ -141,16 +121,6 @@ class EditableTitledBorder extends TitledBorder {
       Component c) {
     this(border, title, justification, pos, null, null, c);
   }
-
-  // protected EditableTitledBorder(
-  //     Border border,
-  //     String title,
-  //     int justification,
-  //     int pos,
-  //     Font font,
-  //     Component c) {
-  //   this(border, title, justification, pos, font, null, c);
-  // }
 
   protected EditableTitledBorder(
       Border border,
@@ -162,19 +132,8 @@ class EditableTitledBorder extends TitledBorder {
       Component c) {
     super(border, title, justification, pos, font, color);
     this.comp = c;
-    comp.addMouseListener(new MouseAdapter() {
-      @Override public void mouseClicked(MouseEvent e) {
-        boolean isDoubleClick = e.getClickCount() >= 2;
-        if (isDoubleClick) {
-          Component src = e.getComponent();
-          rect.setBounds(getTitleBounds(src));
-          if (rect.contains(e.getPoint())) {
-            ActionEvent ae = new ActionEvent(src, ActionEvent.ACTION_PERFORMED, "");
-            startEditing.actionPerformed(ae);
-          }
-        }
-      }
-    });
+    comp.addMouseListener(titleClickHandler);
+    glassPane.add(editor);
 
     InputMap im = editor.getInputMap(JComponent.WHEN_FOCUSED);
     ActionMap am = editor.getActionMap();
@@ -189,20 +148,50 @@ class EditableTitledBorder extends TitledBorder {
     am.put("cancel-editing", cancelEditing);
   }
 
+  // Call this before replacing the border so that the component does not keep the old listener
+  public void uninstall() {
+    comp.removeMouseListener(titleClickHandler);
+    glassPane.setVisible(false);
+  }
+
+  private void startEditing() {
+    Optional.ofNullable(SwingUtilities.getRootPane(comp)).ifPresent(this::showEditor);
+  }
+
+  private void showEditor(JRootPane rootPane) {
+    rootPane.setGlassPane(glassPane);
+    rootPane.validate();
+    Rectangle r = SwingUtilities.convertRectangle(comp, getTitleBounds(comp), glassPane);
+    r.grow(2, 2);
+    editor.setBounds(r);
+    editor.setText(getTitle());
+    // A newly installed glass pane is resized by the validate() call above, and its
+    // componentResized event hides it, so show the editor after that event is dispatched
+    EventQueue.invokeLater(() -> {
+      glassPane.setVisible(true);
+      editor.selectAll();
+      editor.requestFocusInWindow();
+    });
+  }
+
   @Override public boolean isBorderOpaque() {
     return true;
   }
 
-  private JLabel getLabel2(Component c) {
+  private JLabel getTitleLabel(Component c) {
     renderer.setText(getTitle());
     renderer.setFont(getFont(c));
-    // renderer.setForeground(getColor(c));
     renderer.setComponentOrientation(c.getComponentOrientation());
     renderer.setEnabled(c.isEnabled());
     return renderer;
   }
 
-  private int getJustification2(Component c) {
+  private int resolvePosition() {
+    int position = getTitlePosition();
+    return position == DEFAULT_POSITION ? TOP : position;
+  }
+
+  private int resolveJustification(Component c) {
     int justification = getTitleJustification();
     if (justification == LEADING || justification == DEFAULT_JUSTIFICATION) {
       justification = c.getComponentOrientation().isLeftToRight() ? LEFT : RIGHT;
@@ -217,7 +206,7 @@ class EditableTitledBorder extends TitledBorder {
     Border border = getBorder();
     int edge = border instanceof TitledBorder ? 0 : EDGE_SPACING;
     Insets i = getBorderInsets(border, c);
-    JLabel label = getLabel2(c);
+    JLabel label = getTitleLabel(c);
     Dimension size = label.getPreferredSize();
     Rectangle r = new Rectangle(c.getWidth() - i.left - i.right, size.height);
     calcPosition(c, edge, i, r);
@@ -232,35 +221,35 @@ class EditableTitledBorder extends TitledBorder {
         .orElseGet(Rectangle::new);
   }
 
-  private void calcPosition(Component c, int edge, Insets insets, Rectangle lblR) {
-    switch (getTitlePosition()) {
+  private void calcPosition(Component c, int edge, Insets insets, Rectangle labelRect) {
+    switch (resolvePosition()) {
       case ABOVE_TOP:
         insets.left = 0;
         insets.right = 0;
         break;
       case TOP:
-        insets.top = edge + insets.top / 2 - lblR.height / 2;
+        insets.top = edge + insets.top / 2 - labelRect.height / 2;
         if (insets.top >= edge) {
-          lblR.y += insets.top;
+          labelRect.y += insets.top;
         }
         break;
       case BELOW_TOP:
-        lblR.y += insets.top + edge;
+        labelRect.y += insets.top + edge;
         break;
       case ABOVE_BOTTOM:
-        lblR.y += c.getHeight() - lblR.height - insets.bottom - edge;
+        labelRect.y += c.getHeight() - labelRect.height - insets.bottom - edge;
         break;
       case BOTTOM:
-        lblR.y += c.getHeight() - lblR.height;
-        insets.bottom = edge + (insets.bottom - lblR.height) / 2;
+        labelRect.y += c.getHeight() - labelRect.height;
+        insets.bottom = edge + (insets.bottom - labelRect.height) / 2;
         if (insets.bottom >= edge) {
-          lblR.y -= insets.bottom;
+          labelRect.y -= insets.bottom;
         }
         break;
       case BELOW_BOTTOM:
         insets.left = 0;
         insets.right = 0;
-        lblR.y += c.getHeight() - lblR.height;
+        labelRect.y += c.getHeight() - labelRect.height;
         break;
       default:
         break;
@@ -269,42 +258,39 @@ class EditableTitledBorder extends TitledBorder {
     insets.right += edge + TEXT_INSET_H;
   }
 
-  private void calcJustification(Component c, Dimension size, Insets insets, Rectangle lblR) {
-    if (lblR.width > size.width) {
-      lblR.width = size.width;
+  private void calcJustification(Component c, Dimension size, Insets insets, Rectangle labelRect) {
+    if (labelRect.width > size.width) {
+      labelRect.width = size.width;
     }
-    switch (getJustification2(c)) {
+    switch (resolveJustification(c)) {
       case LEFT:
-        lblR.x += insets.left;
+        labelRect.x += insets.left;
         break;
       case RIGHT:
-        lblR.x += c.getWidth() - insets.right - lblR.width;
+        labelRect.x += c.getWidth() - insets.right - labelRect.width;
         break;
       case CENTER:
-        lblR.x += (c.getWidth() - lblR.width) / 2;
+        labelRect.x += (c.getWidth() - labelRect.width) / 2;
         break;
       default:
         break;
     }
   }
 
-  // @SuppressWarnings("PMD.AvoidReassigningParameters")
   // @see private Insets getBorderInsets(Border border, Component c, Insets insets) {
   private static Insets getBorderInsets(Border border, Component c) {
     Insets insets = new Insets(0, 0, 0, 0);
-    if (Objects.isNull(border)) {
-      insets.set(0, 0, 0, 0);
-    } else if (border instanceof AbstractBorder) {
-      AbstractBorder ab = (AbstractBorder) border;
-      insets = ab.getBorderInsets(c, insets);
-    } else {
+    if (border instanceof AbstractBorder) {
+      insets = ((AbstractBorder) border).getBorderInsets(c, insets);
+    } else if (Objects.nonNull(border)) {
       Insets i = border.getBorderInsets(c);
       insets.set(i.top, i.left, i.bottom, i.right);
     }
     return insets;
   }
 
-  private final class EditorGlassPane extends JLabel {  // NG? : JComponent() {
+  // JLabel is used because the JComponent constructor does not call updateUI()
+  private final class EditorGlassPane extends JLabel {
     private transient MouseListener listener;
     private transient ComponentListener componentHandler;
 

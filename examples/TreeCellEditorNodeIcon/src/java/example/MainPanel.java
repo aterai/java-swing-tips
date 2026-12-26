@@ -7,8 +7,10 @@ package example;
 import java.awt.*;
 import java.util.logging.Logger;
 import javax.swing.*;
+import javax.swing.event.TreeSelectionListener;
 import javax.swing.tree.DefaultTreeCellEditor;
 import javax.swing.tree.DefaultTreeCellRenderer;
+import javax.swing.tree.TreeCellEditor;
 
 public final class MainPanel extends JPanel {
   private MainPanel() {
@@ -17,6 +19,7 @@ public final class MainPanel extends JPanel {
 
     JTree tree1 = new JTree() {
       @Override public void updateUI() {
+        resetCellEditor(this);
         setCellRenderer(null);
         super.updateUI();
         DefaultTreeCellRenderer r = new DefaultTreeCellRenderer();
@@ -28,12 +31,13 @@ public final class MainPanel extends JPanel {
           }
           return c;
         });
+        setEditable(true);
       }
     };
-    tree1.setEditable(true);
 
     JTree tree2 = new JTree() {
       @Override public void updateUI() {
+        resetCellEditor(this);
         setCellRenderer(null);
         super.updateUI();
         DefaultTreeCellRenderer r = new DefaultTreeCellRenderer();
@@ -41,14 +45,14 @@ public final class MainPanel extends JPanel {
         r.setClosedIcon(icon);
         r.setLeafIcon(icon);
         setCellRenderer(r);
+        setEditable(true);
       }
     };
-    tree2.setEditable(true);
 
     JTree tree3 = new JTree() {
       @Override public void updateUI() {
+        resetCellEditor(this);
         setCellRenderer(null);
-        setCellEditor(null);
         super.updateUI();
         DefaultTreeCellRenderer r2 = new DefaultTreeCellRenderer();
         r2.setOpenIcon(icon);
@@ -61,14 +65,26 @@ public final class MainPanel extends JPanel {
         r3.setLeafIcon(new ColorIcon(Color.ORANGE));
         setCellRenderer(r2);
         setCellEditor(new DefaultTreeCellEditor(this, r3));
+        setEditable(true);
       }
     };
-    tree3.setEditable(true);
 
     add(new JScrollPane(tree1));
     add(new JScrollPane(tree2));
     add(new JScrollPane(tree3));
     setPreferredSize(new Dimension(320, 240));
+  }
+
+  // DefaultTreeCellEditor registers itself as a TreeSelectionListener of the JTree.
+  // While the JTree is editable, BasicTreeUI also creates a default editor every time
+  // the renderer is replaced, so keep it non-editable until updateUI() is finished.
+  private static void resetCellEditor(JTree tree) {
+    TreeCellEditor editor = tree.getCellEditor();
+    if (editor instanceof TreeSelectionListener) {
+      tree.removeTreeSelectionListener((TreeSelectionListener) editor);
+    }
+    tree.setEditable(false);
+    tree.setCellEditor(null);
   }
 
   public static void main(String[] args) {

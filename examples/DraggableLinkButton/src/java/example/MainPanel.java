@@ -7,8 +7,10 @@ package example;
 import java.awt.*;
 import java.awt.datatransfer.DataFlavor;
 import java.awt.datatransfer.Transferable;
+import java.awt.datatransfer.UnsupportedFlavorException;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
+import java.awt.event.MouseListener;
 import java.util.logging.Logger;
 import javax.swing.*;
 import javax.swing.plaf.ButtonUI;
@@ -25,82 +27,18 @@ public final class MainPanel extends JPanel {
     p.setBorder(BorderFactory.createTitledBorder("Draggable Hyperlink"));
     p.add(new JLabel("D&D->Browser:"));
 
-    JButton label = new JButton(SITE) {
+    JButton button = new JButton(SITE) {
       @Override public void updateUI() {
         super.updateUI();
         setUI(LinkViewButtonUI.createUI(this, SITE));
       }
     };
-    p.add(label);
-
-    // label.addActionListener(e -> {
-    //   System.out.println(e);
-    //   if (Desktop.isDesktopSupported()) {
-    //     try {
-    //       Desktop.getDesktop().browse(new URI(SITE));
-    //     } catch (IOException | URISyntaxException ex) {
-    //       ex.printStackTrace();
-    //       UIManager.getLookAndFeel().provideErrorFeedback((Component) e.getSource());
-    //     }
-    //   }
-    // });
+    p.add(button);
 
     add(p, BorderLayout.NORTH);
     add(new JScrollPane(new JTextArea("JTextArea")));
     setPreferredSize(new Dimension(320, 240));
   }
-
-  // // TransferHandler
-  // DataFlavor uriFlavor = new DataFlavor(String.class, "text/uri-list");
-  // JLabel label = new JLabel(SITE);
-  // label.setTransferHandler(new TransferHandler("text") {
-  //   @Override public boolean canImport(JComponent c, DataFlavor[] flavors) {
-  //     return (flavors.length > 0 && flavors[0].equals(uriFlavor));
-  //   }
-  //
-  //   @Override protected Transferable createTransferable(JComponent c) {
-  //     return new Transferable() {
-  //       @Override public Object getTransferData(DataFlavor flavor) {
-  //         return SITE;
-  //       }
-  //
-  //       @Override public DataFlavor[] getTransferDataFlavors() {
-  //         return new DataFlavor[] {uriFlavor};
-  //       }
-  //
-  //       @Override public boolean isDataFlavorSupported(DataFlavor flavor) {
-  //         return flavor.equals(uriFlavor);
-  //       }
-  //     };
-  //   }
-  // });
-  // label.addMouseListener(new MouseAdapter() {
-  //   @Override public void mousePressed(MouseEvent e) {
-  //     JComponent l = (JComponent) e.getSource();
-  //     TransferHandler handler = l.getTransferHandler();
-  //     handler.exportAsDrag(l, e, TransferHandler.COPY);
-  //   }
-  // });
-  // // DragGestureListener
-  // DragSource.getDefaultDragSource().createDefaultDragGestureRecognizer(
-  //       label, DnDConstants.ACTION_COPY, new DragGestureListener() {
-  //   @Override public void dragGestureRecognized(DragGestureEvent dge) {
-  //     Transferable t = new Transferable() {
-  //       @Override public Object getTransferData(DataFlavor flavor) {
-  //         return SITE;
-  //       }
-  //
-  //       @Override public DataFlavor[] getTransferDataFlavors() {
-  //         return new DataFlavor[] {uriFlavor};
-  //       }
-  //
-  //       @Override public boolean isDataFlavorSupported(DataFlavor flavor) {
-  //         return flavor.equals(uriFlavor);
-  //       }
-  //     };
-  //     dge.startDrag(DragSource.DefaultCopyDrop, t, null);
-  //   }
-  // });
 
   public static void main(String[] args) {
     EventQueue.invokeLater(MainPanel::createAndShowGui);
@@ -125,24 +63,35 @@ public final class MainPanel extends JPanel {
 }
 
 class LinkViewButtonUI extends BasicButtonUI {
-  // protected final Dimension size = new Dimension();
   private final Rectangle viewRect = new Rectangle();
   private final Rectangle iconRect = new Rectangle();
   private final Rectangle textRect = new Rectangle();
+  private final MouseListener dragHandler = new MouseAdapter() {
+    @Override public void mousePressed(MouseEvent e) {
+      JButton button = (JButton) e.getComponent();
+      TransferHandler handler = button.getTransferHandler();
+      handler.exportAsDrag(button, e, TransferHandler.COPY);
+    }
+  };
 
   public static ButtonUI createUI(JButton b, String href) {
     b.setForeground(Color.BLUE);
     b.setBorder(BorderFactory.createEmptyBorder(0, 0, 2, 0));
     b.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
     b.setTransferHandler(new UriTransferHandler(href));
-    b.addMouseListener(new MouseAdapter() {
-      @Override public void mousePressed(MouseEvent e) {
-        JButton button = (JButton) e.getComponent();
-        TransferHandler handler = button.getTransferHandler();
-        handler.exportAsDrag(button, e, TransferHandler.COPY);
-      }
-    });
     return new LinkViewButtonUI();
+  }
+
+  // Install and uninstall the drag handler together with the UI
+  // so that it does not pile up on every LookAndFeel change
+  @Override protected void installListeners(AbstractButton b) {
+    b.addMouseListener(dragHandler);
+    super.installListeners(b);
+  }
+
+  @Override protected void uninstallListeners(AbstractButton b) {
+    super.uninstallListeners(b);
+    b.removeMouseListener(dragHandler);
   }
 
   @SuppressWarnings("ReturnCount")
@@ -161,7 +110,7 @@ class LinkViewButtonUI extends BasicButtonUI {
         c,
         c.getFontMetrics(f),
         b.getText(),
-        null, // icon != null ? icon : getDefaultIcon(),
+        null, // no icon
         b.getVerticalAlignment(),
         b.getHorizontalAlignment(),
         b.getVerticalTextPosition(),
@@ -169,7 +118,7 @@ class LinkViewButtonUI extends BasicButtonUI {
         viewRect,
         iconRect,
         textRect,
-        0); // b.getText() == null ? 0 : b.getIconTextGap());
+        0); // no icon text gap
 
     if (c.isOpaque()) {
       g.setColor(b.getBackground());
@@ -208,7 +157,11 @@ class UriTransferHandler extends TransferHandler {
 
   @Override protected Transferable createTransferable(JComponent c) {
     return new Transferable() {
-      @Override public Object getTransferData(DataFlavor flavor) {
+      @Override public Object getTransferData(DataFlavor flavor)
+          throws UnsupportedFlavorException {
+        if (!isDataFlavorSupported(flavor)) {
+          throw new UnsupportedFlavorException(flavor);
+        }
         return href;
       }
 
