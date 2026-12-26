@@ -8,6 +8,7 @@ import java.awt.*;
 import java.util.logging.Logger;
 import javax.swing.*;
 import javax.swing.event.TreeExpansionEvent;
+import javax.swing.event.TreeSelectionListener;
 import javax.swing.event.TreeWillExpandListener;
 import javax.swing.plaf.IconUIResource;
 import javax.swing.tree.ExpandVetoException;
@@ -16,18 +17,26 @@ public final class MainPanel extends JPanel {
   private MainPanel() {
     super(new GridLayout(1, 2, 5, 5));
     add(new JScrollPane(new JTree()));
-    add(new JScrollPane(makeTree()));
+    add(new JScrollPane(createTree()));
     setBorder(BorderFactory.createEmptyBorder(5, 5, 5, 5));
     setPreferredSize(new Dimension(320, 240));
   }
 
-  private static JTree makeTree() {
+  private static JTree createTree() {
     Icon emptyIcon = new EmptyIcon();
     UIManager.put("Tree.expandedIcon", new IconUIResource(emptyIcon));
     UIManager.put("Tree.collapsedIcon", new IconUIResource(emptyIcon));
 
     JTree tree = new JTree();
     tree.setEditable(true);
+    // DefaultTreeCellEditor registers itself as a TreeSelectionListener of the JTree,
+    // so remove the previous one whenever the cell editor is replaced
+    tree.addPropertyChangeListener(JTree.CELL_EDITOR_PROPERTY, e -> {
+      Object editor = e.getOldValue();
+      if (editor instanceof TreeSelectionListener) {
+        tree.removeTreeSelectionListener((TreeSelectionListener) editor);
+      }
+    });
     tree.setBorder(BorderFactory.createEmptyBorder(4, 4, 4, 4));
     int row = 0;
     while (row < tree.getRowCount()) {

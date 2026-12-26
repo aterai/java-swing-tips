@@ -8,6 +8,7 @@ import java.awt.*;
 import java.util.EventObject;
 import java.util.logging.Logger;
 import javax.swing.*;
+import javax.swing.event.TreeSelectionListener;
 import javax.swing.tree.DefaultTreeCellEditor;
 import javax.swing.tree.DefaultTreeCellRenderer;
 import javax.swing.tree.TreeCellEditor;
@@ -18,17 +19,25 @@ public final class MainPanel extends JPanel {
     super(new GridLayout(1, 2));
     JTree tree1 = new JTree();
     tree1.setEditable(true);
+    // DefaultTreeCellEditor registers itself as a TreeSelectionListener of the JTree,
+    // so remove the previous one whenever the cell editor is replaced
+    tree1.addPropertyChangeListener(JTree.CELL_EDITOR_PROPERTY, e -> {
+      Object editor = e.getOldValue();
+      if (editor instanceof TreeSelectionListener) {
+        tree1.removeTreeSelectionListener((TreeSelectionListener) editor);
+      }
+    });
 
     JTree tree2 = new JTree();
-    tree2.setCellEditor(makeLeafTreeCellEditor(tree2));
+    tree2.setCellEditor(createLeafTreeCellEditor(tree2));
     tree2.setEditable(true);
 
-    add(makeTitledPanel("DefaultTreeCellEditor", new JScrollPane(tree1)));
-    add(makeTitledPanel("LeafTreeCellEditor", new JScrollPane(tree2)));
+    add(createTitledPanel("DefaultTreeCellEditor", new JScrollPane(tree1)));
+    add(createTitledPanel("LeafTreeCellEditor", new JScrollPane(tree2)));
     setPreferredSize(new Dimension(320, 240));
   }
 
-  private static TreeCellEditor makeLeafTreeCellEditor(JTree tree) {
+  private static TreeCellEditor createLeafTreeCellEditor(JTree tree) {
     return new DefaultTreeCellEditor(tree, (DefaultTreeCellRenderer) tree.getCellRenderer()) {
       @Override public boolean isCellEditable(EventObject e) {
         Object o = tree.getLastSelectedPathComponent();
@@ -37,7 +46,7 @@ public final class MainPanel extends JPanel {
     };
   }
 
-  private static Component makeTitledPanel(String title, Component c) {
+  private static Component createTitledPanel(String title, Component c) {
     JPanel p = new JPanel(new BorderLayout());
     p.setBorder(BorderFactory.createTitledBorder(title));
     p.add(c);

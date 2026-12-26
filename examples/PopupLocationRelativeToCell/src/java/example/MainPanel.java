@@ -12,6 +12,7 @@ import java.util.EventObject;
 import java.util.List;
 import java.util.logging.Logger;
 import javax.swing.*;
+import javax.swing.event.TreeSelectionListener;
 
 public final class MainPanel extends JPanel {
   private MainPanel() {
@@ -47,6 +48,14 @@ public final class MainPanel extends JPanel {
 
   private static JTree initTree(JTree tree) {
     tree.setEditable(true);
+    // DefaultTreeCellEditor registers itself as a TreeSelectionListener of the JTree,
+    // so remove the previous one whenever the cell editor is replaced
+    tree.addPropertyChangeListener(JTree.CELL_EDITOR_PROPERTY, e -> {
+      Object editor = e.getOldValue();
+      if (editor instanceof TreeSelectionListener) {
+        tree.removeTreeSelectionListener((TreeSelectionListener) editor);
+      }
+    });
     JPopupMenu popup = new JPopupMenu();
     popup.add("clearSelection()").addActionListener(e -> tree.clearSelection());
     popup.addSeparator();
