@@ -7,26 +7,32 @@ package example;
 import java.awt.*;
 import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
-import java.awt.event.ComponentAdapter;
-import java.awt.event.ComponentEvent;
 import java.util.Arrays;
-import java.util.List;
 import java.util.Objects;
 import java.util.logging.Logger;
-import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import javax.swing.*;
 import javax.swing.colorchooser.AbstractColorChooserPanel;
 import javax.swing.plaf.basic.BasicColorChooserUI;
 
 public final class MainPanel extends JPanel {
+  // Index of the alpha JSlider and JSpinner in the RGB ColorChooserPanel
+  // (the CMYK ColorChooserPanel has them at index 4)
+  private static final int ALPHA_INDEX = 3;
   private final JRadioButton defaultRadio = new JRadioButton("Default");
   private final JRadioButton enabledRadio = new JRadioButton("setEnabled(false)", true);
 
   private MainPanel() {
     super(new BorderLayout(10, 10));
-    JLabel label = new JLabel();
-    label.setOpaque(true);
+    JLabel label = new JLabel() {
+      @Override protected void paintComponent(Graphics g) {
+        // Keep the label non-opaque and fill the background here,
+        // so that the parent is repainted behind a translucent color
+        g.setColor(getBackground());
+        g.fillRect(0, 0, getWidth(), getHeight());
+        super.paintComponent(g);
+      }
+    };
     label.setBackground(Color.WHITE);
 
     JButton button = new JButton("open JColorChooser");
@@ -43,8 +49,11 @@ public final class MainPanel extends JPanel {
     //   // JColorChooser should have a way to disable transparency controls - Java Bug System
     //   // https://bugs.openjdk.org/browse/JDK-8051548
     //   // Java 9:
-    //   Color c = JColorChooser.showDialog(rp, "", color, defaultRadio.isSelected());
-    //   label.setBackground(c);
+    //   Color c = JColorChooser.showDialog(
+    //       rp, "", label.getBackground(), defaultRadio.isSelected());
+    //   if (c != null) {
+    //     label.setBackground(c);
+    //   }
     // });
 
     add(createBox(), BorderLayout.NORTH);
@@ -66,28 +75,21 @@ public final class MainPanel extends JPanel {
       }
     };
     String rgbName = UIManager.getString("ColorChooser.rgbNameText", getLocale());
-    for (AbstractColorChooserPanel ccPanel : cc.getChooserPanels()) {
-      // Java 9: ccPanel.setColorTransparencySelectionEnabled(colorTransparency);
-      if (rgbName.equals(ccPanel.getDisplayName())) {
-        if (!defaultRadio.isSelected()) {
-          EventQueue.invokeLater(() -> setTransparencySelectionEnabled(ccPanel));
-        }
-      } else {
-        cc.removeChooserPanel(ccPanel);
-      }
+    AbstractColorChooserPanel[] rgbPanels = Stream.of(cc.getChooserPanels())
+        .filter(p -> rgbName.equals(p.getDisplayName()))
+        .toArray(AbstractColorChooserPanel[]::new);
+    // Replacing the chooser panels rebuilds their child components,
+    // so the alpha components must be changed after this call
+    cc.setChooserPanels(rgbPanels);
+    if (!defaultRadio.isSelected()) {
+      // Java 9: p.setColorTransparencySelectionEnabled(false);
+      Stream.of(rgbPanels).forEach(this::disableTransparencySelection);
     }
     Component rp = getRootPane();
     ColorTracker ok = new ColorTracker(cc);
     JDialog dialog = JColorChooser.createDialog(rp, "title", true, cc, ok, null);
-    dialog.addComponentListener(new ComponentAdapter() {
-      @Override public void componentHidden(ComponentEvent e) {
-        Component c = e.getComponent();
-        if (c instanceof Window) {
-          ((Window) c).dispose();
-        }
-      }
-    });
     dialog.setVisible(true); // blocks until user brings dialog down...
+    dialog.dispose();
     return ok.getColor();
   }
 
@@ -103,32 +105,18 @@ public final class MainPanel extends JPanel {
     return box;
   }
 
-  private void setTransparencySelectionEnabled(AbstractColorChooserPanel p) {
+  private void disableTransparencySelection(AbstractColorChooserPanel p) {
     String alphaName = UIManager.getString("ColorChooser.rgbAlphaText", p.getLocale());
-    List<Component> list = SwingUtils.descendants(p).collect(Collectors.toList());
-    // Java 16: List<Component> list = SwingUtils.descendants(p).toList();
-    int idx0 = 0;
-    int idx1 = 0;
-    int tgtIndex = 3; // rgbAlpha in RGB ColorChooserPanel
-    // int tgtIndex = 4; // cmykAlpha in CMYK ColorChooserPanel
-    for (Component c : list) {
-      if (c instanceof JLabel && alphaName.equals(((JLabel) c).getText())) {
-        setEnabledOrVisible(c);
-      } else if (c instanceof JSlider) {
-        if (idx0 == tgtIndex) {
-          setEnabledOrVisible(c);
-        }
-        idx0 += 1;
-      } else if (c instanceof JSpinner) {
-        if (idx1 == tgtIndex) {
-          setEnabledOrVisible(c);
-        }
-        idx1 += 1;
-      }
-    }
+    SwingUtils.descendants(p)
+        .filter(JLabel.class::isInstance)
+        .filter(c -> alphaName.equals(((JLabel) c).getText()))
+        .forEach(this::disableOrHide);
+    Stream.of(JSlider.class, JSpinner.class)
+        .map(clz -> SwingUtils.descendants(p).filter(clz::isInstance))
+        .forEach(s -> s.skip(ALPHA_INDEX).findFirst().ifPresent(this::disableOrHide));
   }
 
-  private void setEnabledOrVisible(Component c) {
+  private void disableOrHide(Component c) {
     if (enabledRadio.isSelected()) {
       c.setEnabled(false);
     } else {
