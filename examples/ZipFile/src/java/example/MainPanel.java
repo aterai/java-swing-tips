@@ -9,9 +9,12 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.io.UncheckedIOException;
 import java.lang.invoke.MethodHandles;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.nio.file.StandardCopyOption;
@@ -58,22 +61,14 @@ public final class MainPanel extends JPanel {
       fileChooser.setFileSelectionMode(JFileChooser.DIRECTORIES_ONLY);
       int ret = fileChooser.showOpenDialog(selectButton.getRootPane());
       if (ret == JFileChooser.APPROVE_OPTION) {
-        field.setText(
-            fileChooser.getSelectedFile().getAbsolutePath());
+        field.setText(fileChooser.getSelectedFile().getAbsolutePath());
       }
     });
 
     JButton zipButton = new JButton("zip");
-    zipButton.addActionListener(e -> {
-      String text = field.getText();
-      Path path = Paths.get(text);
-
-      // Files.notExists(path) noticeably poor performance in JDK 8
-      if (!text.isEmpty() && path.toFile().exists()) {
-        String name = path.getFileName() + ".zip";
-        zip(path, path.resolveSibling(name));
-      }
-    });
+    zipButton.addActionListener(e -> findPath(field.getText())
+        .filter(path -> path.toFile().isDirectory())
+        .ifPresent(this::zip));
 
     JPanel p = new JPanel(new BorderLayout(5, 2));
     p.setBorder(BorderFactory.createTitledBorder("Zip"));
@@ -83,14 +78,16 @@ public final class MainPanel extends JPanel {
     return p;
   }
 
-  private void zip(Path srcDir, Path zipFile) {
+  private void zip(Path srcDir) {
     Component parent = getRootPane();
+    Path zipFile = srcDir.resolveSibling(srcDir.getFileName() + ".zip");
     try {
       if (canOverwrite(parent, zipFile, "Zip")) {
         ZipUtils.zip(srcDir, zipFile);
       }
-    } catch (IOException ex) {
-      LOGGER.info(() -> String.format("Cant zip! : %s", srcDir));
+    } catch (IOException | UncheckedIOException ex) {
+      // Files.walk(...) throws UncheckedIOException if a subdirectory is not accessible
+      LOGGER.info(() -> String.format("Can't zip: %s (%s)", srcDir, ex.getMessage()));
       UIManager.getLookAndFeel().provideErrorFeedback(parent);
     }
   }
@@ -107,10 +104,9 @@ public final class MainPanel extends JPanel {
     });
 
     JButton unzipButton = new JButton("unzip");
-    unzipButton.addActionListener(e -> {
-      String text = field.getText();
-      createTargetDirPath(text).ifPresent(dir -> unzip(Paths.get(text), dir));
-    });
+    unzipButton.addActionListener(e -> findPath(field.getText())
+        .filter(path -> path.toFile().isFile())
+        .ifPresent(this::unzip));
 
     JPanel p = new JPanel(new BorderLayout(5, 2));
     p.setBorder(BorderFactory.createTitledBorder("Unzip"));
@@ -120,15 +116,16 @@ public final class MainPanel extends JPanel {
     return p;
   }
 
-  private void unzip(Path zipFile, Path targetDir) {
+  private void unzip(Path zipFile) {
     Component parent = getRootPane();
     try {
+      Path targetDir = getTargetDir(zipFile);
       if (canOverwrite(parent, targetDir, "Unzip")) {
-        createDirectoriesIfAbsent(targetDir);
         ZipUtils.unzip(zipFile, targetDir);
       }
-    } catch (IOException ex) {
-      LOGGER.info(() -> String.format("Cant unzip! : %s", zipFile));
+    } catch (IOException | IllegalArgumentException ex) {
+      // IllegalArgumentException: an entry name is malformed or not a valid path
+      LOGGER.info(() -> String.format("Can't unzip: %s (%s)", zipFile, ex.getMessage()));
       UIManager.getLookAndFeel().provideErrorFeedback(parent);
     }
   }
@@ -149,32 +146,34 @@ public final class MainPanel extends JPanel {
     return ret == JOptionPane.YES_OPTION;
   }
 
-  private static void createDirectoriesIfAbsent(Path dir)
-      throws IOException {
-
-    // Files.notExists(dir) noticeably poor performance in JDK 8
-    if (!dir.toFile().exists()) {
-      LOGGER.info(() -> String.format("mkdir0: %s", dir));
-      Files.createDirectories(dir);
-    }
-  }
-
-  private static Optional<Path> createTargetDirPath(String text) {
+  // Returns the absolute path if it exists and is not a root directory
+  private static Optional<Path> findPath(String text) {
     Optional<Path> op;
-    Path path = Paths.get(text);
-
-    // Files.notExists(path) noticeably poor performance in JDK 8
-    if (text.isEmpty() || !path.toFile().exists()) {
+    try {
+      // Files.exists(path) noticeably poor performance in JDK 8
+      op = Optional.of(text)
+          .filter(str -> !str.isEmpty())
+          .map(str -> Paths.get(str).toAbsolutePath().normalize())
+          .filter(path -> Objects.nonNull(path.getFileName()))
+          .filter(path -> path.toFile().exists());
+    } catch (InvalidPathException ex) {
       op = Optional.empty();
-    } else {
-      String name = Objects.toString(path.getFileName());
-      int lastDotPos = name.lastIndexOf('.');
-      if (lastDotPos > 0) {
-        name = name.substring(0, lastDotPos);
-      }
-      op = Optional.of(path.resolveSibling(name));
     }
     return op;
+  }
+
+  private static Path getTargetDir(Path zipFile) throws IOException {
+    String name = Objects.toString(zipFile.getFileName());
+    int lastDotPos = name.lastIndexOf('.');
+    if (lastDotPos > 0) {
+      name = name.substring(0, lastDotPos);
+    }
+    Path targetDir = zipFile.resolveSibling(name);
+    // e.g. the zip file itself if it has no extension
+    if (targetDir.toFile().isFile()) {
+      throw new FileAlreadyExistsException(targetDir.toString());
+    }
+    return targetDir;
   }
 
   public static void main(String[] args) {
@@ -229,27 +228,39 @@ final class ZipUtils {
   }
 
   public static void unzip(Path zipFilePath, Path targetDir) throws IOException {
-    try (ZipFile zipFile = new ZipFile(zipFilePath.toString())) {
+    try (ZipFile zipFile = new ZipFile(zipFilePath.toFile())) {
+      createDirectoriesIfAbsent(targetDir);
       for (ZipEntry zipEntry : Collections.list(zipFile.entries())) {
-        String name = zipEntry.getName();
-        Path path = targetDir.resolve(name);
-        if (name.endsWith("/")) { // if (Files.isDirectory(path)) {
-          LOGGER.info(() -> String.format("mkdir1: %s", path));
-          Files.createDirectories(path);
+        Path path = resolveEntry(targetDir, zipEntry);
+        if (zipEntry.isDirectory()) {
+          createDirectoriesIfAbsent(path);
         } else {
-          Path parent = path.getParent();
-          // noticeably poor performance in JDK 8
-          // if (Objects.nonNull(parent) && Files.notExists(parent)) {
-          if (Objects.nonNull(parent) && !parent.toFile().exists()) {
-            LOGGER.info(() -> String.format("mkdir2: %s", parent));
-            Files.createDirectories(parent);
-          }
+          createDirectoriesIfAbsent(path.getParent());
           LOGGER.info(() -> String.format("copy: %s", path));
           try (InputStream inputStream = zipFile.getInputStream(zipEntry)) {
             Files.copy(inputStream, path, StandardCopyOption.REPLACE_EXISTING);
           }
         }
       }
+    }
+  }
+
+  // Prevents "Zip Slip": an entry such as "../a.txt" must not escape from the target
+  private static Path resolveEntry(Path targetDir, ZipEntry entry) throws IOException {
+    Path root = targetDir.normalize();
+    Path path = root.resolve(entry.getName()).normalize();
+    boolean isRoot = path.equals(root);
+    if (!path.startsWith(root) || isRoot && !entry.isDirectory()) {
+      throw new IOException("Invalid zip entry: " + entry.getName());
+    }
+    return path;
+  }
+
+  private static void createDirectoriesIfAbsent(Path dir) throws IOException {
+    // Files.notExists(dir) noticeably poor performance in JDK 8
+    if (!dir.toFile().exists()) {
+      LOGGER.info(() -> String.format("mkdir: %s", dir));
+      Files.createDirectories(dir);
     }
   }
 }
