@@ -9,6 +9,7 @@ import java.awt.event.ActionEvent;
 import java.math.BigInteger;
 import java.util.Collections;
 import java.util.logging.Logger;
+import java.util.stream.Stream;
 import javax.swing.*;
 import javax.swing.undo.AbstractUndoableEdit;
 import javax.swing.undo.UndoManager;
@@ -16,7 +17,6 @@ import javax.swing.undo.UndoableEditSupport;
 
 public final class MainPanel extends JPanel {
   public static final int BIT_LENGTH = 50;
-  public static final String ONE_PAD = String.join("", Collections.nCopies(BIT_LENGTH, "1"));
   public static final String ZERO_PAD = String.join("", Collections.nCopies(BIT_LENGTH, "0"));
   private BigInteger status = new BigInteger("111000111", 2);
   private final transient UndoableEditSupport undoSupport = new UndoableEditSupport();
@@ -28,26 +28,12 @@ public final class MainPanel extends JPanel {
     UndoManager um = new UndoManager();
     undoSupport.addUndoableEditListener(um);
 
-    Box box = Box.createHorizontalBox();
-    box.add(Box.createHorizontalGlue());
     Action undoAction = new UndoAction(um);
-    box.add(new JButton(undoAction));
-    box.add(Box.createHorizontalStrut(2));
     Action redoAction = new RedoAction(um);
-    box.add(new JButton(redoAction));
-    box.add(Box.createHorizontalStrut(2));
-    // TEST:
-    // undoSupport.beginUpdate();
-    // try {
-    //   ...
-    // } finally {
-    //   undoSupport.endUpdate();
-    // }
     Action selectAllAction = new AbstractAction("select all") {
       @Override public void actionPerformed(ActionEvent e) {
-        BigInteger newValue = new BigInteger(ONE_PAD, 2);
-        updateUndoSupport(newValue);
-        updateCheckBoxes(newValue);
+        // 2^BIT_LENGTH - 1: the lowest BIT_LENGTH bits are all set
+        changeStatus(BigInteger.ONE.shiftLeft(BIT_LENGTH).subtract(BigInteger.ONE));
         // TEST:
         // undoSupport.beginUpdate();
         // try {
@@ -57,20 +43,23 @@ public final class MainPanel extends JPanel {
         // }
       }
     };
-    box.add(new JButton(selectAllAction));
-    box.add(Box.createHorizontalStrut(2));
     Action clearAllAction = new AbstractAction("clear all") {
       @Override public void actionPerformed(ActionEvent e) {
-        BigInteger newValue = BigInteger.ZERO;
-        updateUndoSupport(newValue);
-        updateCheckBoxes(newValue);
+        changeStatus(BigInteger.ZERO);
       }
     };
-    box.add(new JButton(clearAllAction));
-    box.add(Box.createHorizontalStrut(2));
+
+    Box box = Box.createHorizontalBox();
+    box.add(Box.createHorizontalGlue());
+    Stream.of(undoAction, redoAction, selectAllAction, clearAllAction)
+        .map(JButton::new)
+        .forEach(b -> {
+          box.add(b);
+          box.add(Box.createHorizontalStrut(2));
+        });
 
     for (int i = 0; i < BIT_LENGTH; i++) {
-      panel.add(makeCheckBox(i));
+      panel.add(createCheckBox(i));
     }
     add(label, BorderLayout.NORTH);
     add(panel);
@@ -78,39 +67,39 @@ public final class MainPanel extends JPanel {
     setPreferredSize(new Dimension(320, 240));
   }
 
-  private JCheckBox makeCheckBox(int idx) {
-    BigInteger l = BigInteger.ONE.shiftLeft(idx);
-    boolean selected = !status.and(l).equals(BigInteger.ZERO);
-    JCheckBox c = new JCheckBox(Integer.toString(idx + 1), selected);
+  private JCheckBox createCheckBox(int i) {
+    JCheckBox c = new JCheckBox(Integer.toString(i + 1), status.testBit(i));
     c.addActionListener(e -> {
-      JCheckBox cb = (JCheckBox) e.getSource();
-      BigInteger newValue = cb.isSelected() ? status.or(l) : status.xor(l);
-      undoSupport.postEdit(new StatusEdit(status, newValue));
-      status = newValue;
-      label.setText(print(status));
+      Object src = e.getSource();
+      if (src instanceof JCheckBox) {
+        boolean selected = ((JCheckBox) src).isSelected();
+        changeStatus(selected ? status.setBit(i) : status.clearBit(i));
+      }
     });
     return c;
   }
 
-  public void updateUndoSupport(BigInteger value) {
-    undoSupport.postEdit(new StatusEdit(status, value));
+  private void changeStatus(BigInteger newValue) {
+    // Skip edits that change nothing, otherwise undo would appear to do nothing
+    if (!newValue.equals(status)) {
+      undoSupport.postEdit(new StatusEdit(status, newValue));
+      updateCheckBoxes(newValue);
+    }
   }
 
   public void updateCheckBoxes(BigInteger value) {
     status = value;
     for (int i = 0; i < BIT_LENGTH; i++) {
-      BigInteger l = BigInteger.ONE.shiftLeft(i);
-      JCheckBox c = (JCheckBox) panel.getComponent(i);
-      c.setSelected(!status.and(l).equals(BigInteger.ZERO));
+      ((JCheckBox) panel.getComponent(i)).setSelected(status.testBit(i));
     }
     label.setText(print(status));
   }
 
-  /* default */ class StatusEdit extends AbstractUndoableEdit {
+  private final class StatusEdit extends AbstractUndoableEdit {
     private final BigInteger oldValue;
     private final BigInteger newValue;
 
-    protected StatusEdit(BigInteger oldValue, BigInteger newValue) {
+    private StatusEdit(BigInteger oldValue, BigInteger newValue) {
       super();
       this.oldValue = oldValue;
       this.newValue = newValue;
@@ -145,9 +134,9 @@ public final class MainPanel extends JPanel {
   //   return bits.intValue();
   // }
 
-  private static String print(BigInteger l) {
-    String b = l.toString(2);
-    int count = l.bitCount();
+  private static String print(BigInteger value) {
+    String b = value.toString(2);
+    int count = value.bitCount();
     return "<html>0b" + ZERO_PAD.substring(b.length()) + b + "<br/> count: " + count;
   }
 
