@@ -37,16 +37,13 @@ public final class MainPanel extends JPanel {
     Action selectAllAct = new AbstractAction("select all") {
       @Override public void actionPerformed(ActionEvent e) {
         BitSet newValue = new BitSet(BIT_LENGTH);
-        newValue.set(0, BIT_LENGTH, true);
-        undoSupport.postEdit(new StatusEdit(status, newValue));
-        updateCheckBoxes(newValue);
+        newValue.set(0, BIT_LENGTH);
+        changeStatus(newValue);
       }
     };
     Action clearAllAct = new AbstractAction("clear all") {
       @Override public void actionPerformed(ActionEvent e) {
-        BitSet newValue = new BitSet(BIT_LENGTH);
-        undoSupport.postEdit(new StatusEdit(status, newValue));
-        updateCheckBoxes(newValue);
+        changeStatus(new BitSet(BIT_LENGTH));
       }
     };
 
@@ -76,12 +73,18 @@ public final class MainPanel extends JPanel {
       if (src instanceof JCheckBox) {
         BitSet newValue = status.get(0, BIT_LENGTH);
         newValue.set(i, ((JCheckBox) src).isSelected());
-        undoSupport.postEdit(new StatusEdit(status, newValue));
-        status = newValue;
-        label.setText(print(status));
+        changeStatus(newValue);
       }
     });
     return c;
+  }
+
+  private void changeStatus(BitSet newValue) {
+    // Skip edits that change nothing, otherwise undo would appear to do nothing
+    if (!newValue.equals(status)) {
+      undoSupport.postEdit(new StatusEdit(status, newValue));
+      updateCheckBoxes(newValue);
+    }
   }
 
   public void updateCheckBoxes(BitSet value) {
@@ -114,13 +117,15 @@ public final class MainPanel extends JPanel {
   }
 
   private static String print(BitSet bitSet) {
-    StringBuilder buf = new StringBuilder();
-    for (long lv : bitSet.toLongArray()) {
-      buf.insert(0, Long.toUnsignedString(lv, 2));
+    StringBuilder buf = new StringBuilder(ZERO_PAD);
+    long[] words = bitSet.toLongArray();
+    for (int i = words.length - 1; i >= 0; i--) {
+      // Pad each word to 64 digits, otherwise the leading zeros of the lower words are lost
+      String b = Long.toUnsignedString(words[i], 2);
+      buf.append(String.format("%64s", b).replace(' ', '0'));
     }
-    String b = buf.toString();
-    int count = bitSet.cardinality();
-    return "<html>0b" + ZERO_PAD.substring(b.length()) + b + "<br/> count: " + count;
+    String bits = buf.substring(buf.length() - BIT_LENGTH);
+    return "<html>0b" + bits + "<br/> count: " + bitSet.cardinality();
   }
 
   public static void main(String[] args) {
