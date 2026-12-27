@@ -13,47 +13,42 @@ import javax.swing.event.MouseInputListener;
 import javax.swing.table.DefaultTableModel;
 import javax.swing.table.JTableHeader;
 import javax.swing.table.TableColumn;
+import javax.swing.table.TableColumnModel;
 import javax.swing.table.TableModel;
 
 public final class MainPanel extends JPanel {
   private MainPanel() {
     super(new BorderLayout());
-    JTable table = new JTable(makeModel()) {
-      private transient MouseInputListener handler;
-      @Override public void updateUI() {
-        getTableHeader().removeMouseListener(handler);
-        getTableHeader().removeMouseMotionListener(handler);
-        super.updateUI();
-        handler = new ColumnWidthResizeHandler();
-        getTableHeader().addMouseListener(handler);
-        getTableHeader().addMouseMotionListener(handler);
+    JTable table = new JTable(createModel()) {
+      @Override protected JTableHeader createDefaultTableHeader() {
+        return new ColumnWidthTableHeader(getColumnModel());
       }
     };
+    table.setFillsViewportHeight(true);
+    table.setComponentPopupMenu(createPopupMenu(table));
     add(new JScrollPane(table));
-    // JWindow window = new JWindow();
-    // JToolTip tip = new JToolTip();
-    // window.add(tip);
-    // JTable table2 = new JTable(model);
-    // table2.getTableHeader().addPropertyChangeListener(e -> {
-    //   // System.out.println(e.getPropertyName());
-    //   JTableHeader h = (JTableHeader) e.getSource();
-    //   TableColumn column = h.getResizingColumn();
-    //   if (column != null) {
-    //     tip.setTipText(String.format("Width: %dpx", column.getWidth()));
-    //     Point pt = h.getHeaderRect(column.getModelIndex()).getLocation();
-    //     SwingUtilities.convertPointToScreen(pt, h);
-    //     window.pack();
-    //     window.setLocation(pt);
-    //     window.setVisible(true);
-    //   } else {
-    //     window.setVisible(false);
-    //   }
-    // });
-    // add(new JScrollPane(table2));
     setPreferredSize(new Dimension(320, 240));
   }
 
-  private static TableModel makeModel() {
+  private static JPopupMenu createPopupMenu(JTable table) {
+    JPopupMenu popup = new JPopupMenu();
+    ButtonGroup group = new ButtonGroup();
+    for (AutoResizeMode mode : AutoResizeMode.values()) {
+      JMenuItem item = createMenuItem(table, mode.toString(), mode.getAutoResizeMode());
+      group.add(item);
+      popup.add(item);
+    }
+    return popup;
+  }
+
+  private static JMenuItem createMenuItem(JTable table, String title, int mode) {
+    boolean selected = table.getAutoResizeMode() == mode;
+    JMenuItem item = new JRadioButtonMenuItem(title, selected);
+    item.addActionListener(e -> table.setAutoResizeMode(mode));
+    return item;
+  }
+
+  private static TableModel createModel() {
     String[] columnNames = {"String", "Integer", "Boolean"};
     Object[][] data = {
         {"aaa", 12, true}, {"bbb", 5, false}, {"CCC", 92, true}, {"DDD", 0, false},
@@ -87,17 +82,55 @@ public final class MainPanel extends JPanel {
   }
 }
 
+@SuppressWarnings("PMD.LongVariable")
+enum AutoResizeMode {
+  OFF(JTable.AUTO_RESIZE_OFF),
+  NEXT_COLUMN(JTable.AUTO_RESIZE_NEXT_COLUMN),
+  SUBSEQUENT_COLUMNS(JTable.AUTO_RESIZE_SUBSEQUENT_COLUMNS),
+  LAST_COLUMN(JTable.AUTO_RESIZE_LAST_COLUMN),
+  ALL_COLUMNS(JTable.AUTO_RESIZE_ALL_COLUMNS);
+
+  private final int mode;
+
+  AutoResizeMode(int mode) {
+    this.mode = mode;
+  }
+
+  public int getAutoResizeMode() {
+    return mode;
+  }
+
+  @Override public String toString() {
+    return "AUTO_RESIZE_" + super.toString();
+  }
+}
+
+class ColumnWidthTableHeader extends JTableHeader {
+  private transient MouseInputListener handler;
+
+  protected ColumnWidthTableHeader(TableColumnModel columnModel) {
+    super(columnModel);
+  }
+
+  @Override public void updateUI() {
+    removeMouseListener(handler);
+    removeMouseMotionListener(handler);
+    super.updateUI();
+    // Add the handler after the listeners of the TableHeaderUI so that it is called last.
+    handler = new ColumnWidthResizeHandler();
+    addMouseListener(handler);
+    addMouseMotionListener(handler);
+  }
+}
+
 class ColumnWidthResizeHandler extends MouseInputAdapter {
   private final JWindow window = new JWindow();
   private final JToolTip tip = new JToolTip();
-  private String prev = "";
 
-  private Point getToolTipLocation(MouseEvent e) {
-    Point p = e.getPoint();
-    Component c = e.getComponent();
-    SwingUtilities.convertPointToScreen(p, c);
-    p.translate(0, -tip.getPreferredSize().height);
-    return p;
+  protected ColumnWidthResizeHandler() {
+    super();
+    window.add(tip);
+    window.setAlwaysOnTop(true);
   }
 
   private static TableColumn getResizingColumn(MouseEvent e) {
@@ -105,29 +138,58 @@ class ColumnWidthResizeHandler extends MouseInputAdapter {
     return c instanceof JTableHeader ? ((JTableHeader) c).getResizingColumn() : null;
   }
 
-  private void updateTooltipText(MouseEvent e) {
-    TableColumn column = getResizingColumn(e);
-    if (column != null) {
-      String txt = String.format("Width: %dpx", column.getWidth());
-      tip.setTipText(txt);
-      if (prev.length() != txt.length()) {
-        window.pack();
-      }
-      window.setLocation(getToolTipLocation(e));
-      prev = txt;
-    }
+  // The rollover column is managed by the TableHeaderUI and follows the mouse cursor,
+  // so send a mouse event located at the center of the resizing column to keep it highlighted.
+  private static void highlightColumn(MouseEvent e, TableColumn column) {
+    JTableHeader header = (JTableHeader) e.getComponent();
+    int idx = header.getTable().convertColumnIndexToView(column.getModelIndex());
+    Rectangle r = header.getHeaderRect(idx);
+    Point center = new Point((int) r.getCenterX(), (int) r.getCenterY());
+    dispatchMouseEvent(e, MouseEvent.MOUSE_ENTERED, center);
+  }
+
+  private static void dispatchMouseEvent(MouseEvent e, int id, Point p) {
+    Component c = e.getComponent();
+    c.dispatchEvent(new MouseEvent(
+        c, id, e.getWhen(), e.getModifiersEx(), p.x, p.y, 0, false));
+  }
+
+  private Point getToolTipLocation(MouseEvent e) {
+    Point p = e.getPoint();
+    SwingUtilities.convertPointToScreen(p, e.getComponent());
+    p.translate(0, -window.getHeight());
+    return p;
   }
 
   @Override public void mouseDragged(MouseEvent e) {
-    if (!window.isVisible() && getResizingColumn(e) != null) {
-      window.add(tip);
-      window.setAlwaysOnTop(true);
-      window.setVisible(true);
+    TableColumn column = getResizingColumn(e);
+    if (column != null) {
+      // JTable#doLayout() may shrink the resizing column to fit the table width,
+      // so perform the pending layout before reading the column width.
+      RepaintManager.currentManager(e.getComponent()).validateInvalidComponents();
+      tip.setTipText(String.format("Width: %dpx", column.getWidth()));
+      window.pack();
+      window.setLocation(getToolTipLocation(e));
+      if (!window.isVisible()) {
+        window.setVisible(true);
+      }
+      highlightColumn(e, column);
     }
-    updateTooltipText(e);
+  }
+
+  @Override public void mouseExited(MouseEvent e) {
+    TableColumn column = getResizingColumn(e);
+    if (column != null) {
+      highlightColumn(e, column);
+    }
   }
 
   @Override public void mouseReleased(MouseEvent e) {
-    window.setVisible(false);
+    // Release the native window; it is recreated by pack() on the next drag.
+    window.dispose();
+    // Clear the highlight when the mouse is released outside the header.
+    if (!e.getComponent().contains(e.getPoint())) {
+      dispatchMouseEvent(e, MouseEvent.MOUSE_EXITED, e.getPoint());
+    }
   }
 }
