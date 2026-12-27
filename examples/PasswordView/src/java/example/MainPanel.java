@@ -68,7 +68,7 @@ public final class MainPanel extends JPanel {
 }
 
 class IconPasswordFieldUI extends BasicPasswordFieldUI {
-  protected static final StarIcon ICON = new StarIcon();
+  private static final Icon ICON = new StarIcon();
 
   public static IconPasswordFieldUI createUI(JPasswordField c) {
     c.setEchoChar('■'); // U+25A0: As wide as a CJK character cell (full width)
@@ -84,55 +84,43 @@ class IconPasswordFieldUI extends BasicPasswordFieldUI {
       super(element);
     }
 
+    // PasswordView#drawEchoCharacter(Graphics, int, int, char) is kept for Java 8 compatibility
+    // Java 9: drawEchoCharacter(Graphics2D, float, float, char)
+    @SuppressWarnings("deprecation")
     @Override protected int drawEchoCharacter(Graphics g, int x, int y, char c) {
-      // Graphics2D g2 = (Graphics2D) g.create();
-      // g2.setRenderingHint(
-      //     RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-      // FontMetrics fm = g2.getFontMetrics();
-      // int r = fm.charWidth(c) - 4;
-      // // g2.setPaint(Color.GRAY);
-      // g2.drawRect(x + 2, y + 4 - fm.getAscent(), r, r);
-      // // g2.setPaint(Color.GRAY.brighter());
-      // g2.fillOval(x + 2, y + 4 - fm.getAscent(), r, r);
-      // g2.dispose();
-      // return x + fm.charWidth(c);
-
+      // PasswordView computes the caret position and the hit test from
+      // FontMetrics#charWidth(echoChar), so the icon is centered in that cell
+      // and the returned advance must be the same width.
       FontMetrics fm = g.getFontMetrics();
-      ICON.paintIcon(null, g, x, y - fm.getAscent());
-      return x + ICON.getIconWidth(); // fm.charWidth(c);
+      int w = fm.charWidth(c);
+      int ix = x + (w - ICON.getIconWidth()) / 2;
+      int iy = y - fm.getAscent() + (fm.getHeight() - ICON.getIconHeight()) / 2;
+      ICON.paintIcon(null, g, ix, iy);
+      return x + w;
     }
-
-    // // Java 9 warning: [deprecation]
-    // // drawEchoCharacter(Graphics,int,int,char) in PasswordView has been deprecated
-    // @Override protected float drawEchoCharacter(Graphics2D g, float x, float y, char c) {
-    //   Graphics2D g2 = (Graphics2D) g.create();
-    //   FontMetrics fm = g2.getFontMetrics();
-    //   g2.translate(x, y - fm.getAscent());
-    //   ICON.paintIcon(null, g, 0, 0);
-    //   g2.dispose();
-    //   return x + ICON.getIconWidth();
-    // }
   }
 }
 
 class StarIcon implements Icon {
   private final Shape star = createStar(6, 3, 8);
+  private final Rectangle bounds = star.getBounds();
 
-  public Path2D createStar(int r1, int r2, int vc) {
-    double or = Math.max(r1, r2);
-    double ir = Math.min(r1, r2);
-    double agl = 0d;
-    double add = Math.PI / vc;
+  private static Shape createStar(int r1, int r2, int vertexCount) {
+    double outerRadius = Math.max(r1, r2);
+    double innerRadius = Math.min(r1, r2);
+    double step = Math.PI / vertexCount;
     Path2D p = new Path2D.Double();
-    p.moveTo(or, 0d);
-    for (int i = 0; i < vc * 2 - 1; i++) {
-      agl += add;
-      double r = i % 2 == 0 ? ir : or;
-      p.lineTo(r * Math.cos(agl), r * Math.sin(agl));
+    p.moveTo(outerRadius, 0d);
+    for (int i = 1; i < vertexCount * 2; i++) {
+      double r = i % 2 == 0 ? outerRadius : innerRadius;
+      double angle = step * i;
+      p.lineTo(r * Math.cos(angle), r * Math.sin(angle));
     }
     p.closePath();
-    AffineTransform at = AffineTransform.getRotateInstance(-Math.PI / 2d, or, 0d);
-    return new Path2D.Double(p, at);
+    // Point the first vertex upward and move the center to (outerRadius, outerRadius)
+    AffineTransform at = AffineTransform.getTranslateInstance(outerRadius, outerRadius);
+    at.rotate(-Math.PI / 2d);
+    return at.createTransformedShape(p);
   }
 
   @Override public void paintIcon(Component c, Graphics g, int x, int y) {
@@ -141,16 +129,14 @@ class StarIcon implements Icon {
     g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
     g2.setPaint(Color.PINK);
     g2.fill(star);
-    // g2.setPaint(Color.BLACK);
-    // g2.draw(star);
     g2.dispose();
   }
 
   @Override public int getIconWidth() {
-    return star.getBounds().width;
+    return bounds.width;
   }
 
   @Override public int getIconHeight() {
-    return star.getBounds().height;
+    return bounds.height;
   }
 }
