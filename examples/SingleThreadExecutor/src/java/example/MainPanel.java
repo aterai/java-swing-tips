@@ -28,8 +28,8 @@ public final class MainPanel extends JPanel {
   private final JTable table = new JTable(model) {
     @Override public void updateUI() {
       super.updateUI();
-      removeColumn(getColumnModel().getColumn(WORKER_COLUMN));
-      TableColumn progressColumn = getColumnModel().getColumn(PROGRESS_COLUMN);
+      int progressIndex = convertColumnIndexToView(PROGRESS_COLUMN);
+      TableColumn progressColumn = getColumnModel().getColumn(progressIndex);
       progressColumn.setCellRenderer(new ProgressRenderer());
     }
   };
@@ -41,6 +41,10 @@ public final class MainPanel extends JPanel {
     ExecutorService executor = Executors.newSingleThreadExecutor();
     table.setComponentPopupMenu(new TablePopupMenu(executor));
     table.setRowSorter(new TableRowSorter<>(model));
+    // Hide the last column only once here, not in JTable#updateUI(), because the
+    // column no longer exists in the TableColumnModel when the LookAndFeel is
+    // changed. Its value (a SwingWorker) is still available from the TableModel.
+    table.removeColumn(table.getColumnModel().getColumn(WORKER_COLUMN));
     addProgressRow("Name 1", 100, null);
 
     JScrollPane scrollPane = new JScrollPane(table);

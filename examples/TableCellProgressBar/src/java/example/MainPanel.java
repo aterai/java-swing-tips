@@ -27,10 +27,8 @@ public final class MainPanel extends JPanel {
   private final JTable table = new JTable(model) {
     @Override public void updateUI() {
       super.updateUI();
-      // Remove the last column from the TableColumnModel only: its value
-      // (a SwingWorker) is still available from the TableModel.
-      removeColumn(getColumnModel().getColumn(WORKER_COLUMN));
-      TableColumn progressColumn = getColumnModel().getColumn(PROGRESS_COLUMN);
+      int progressIndex = convertColumnIndexToView(PROGRESS_COLUMN);
+      TableColumn progressColumn = getColumnModel().getColumn(progressIndex);
       progressColumn.setCellRenderer(new ProgressRenderer());
     }
   };
@@ -41,6 +39,10 @@ public final class MainPanel extends JPanel {
   private MainPanel() {
     super(new BorderLayout());
     table.setRowSorter(new TableRowSorter<>(model));
+    // Hide the last column only once here, not in JTable#updateUI(), because the
+    // column no longer exists in the TableColumnModel when the LookAndFeel is
+    // changed. Its value (a SwingWorker) is still available from the TableModel.
+    table.removeColumn(table.getColumnModel().getColumn(WORKER_COLUMN));
     // Sample row without a task: its progress value is already the maximum,
     // so the renderer displays a text instead of a JProgressBar.
     addProgressRow("Name 1", 100, null);
