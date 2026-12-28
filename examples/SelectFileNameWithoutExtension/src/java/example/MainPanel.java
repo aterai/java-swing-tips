@@ -11,6 +11,7 @@ import java.awt.event.ContainerEvent;
 import java.awt.event.FocusAdapter;
 import java.awt.event.FocusEvent;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.logging.Logger;
 import java.util.stream.Stream;
 import javax.swing.*;
@@ -22,21 +23,21 @@ public final class MainPanel extends JPanel {
 
   private MainPanel() {
     super(new BorderLayout());
-    JButton button1 = new JButton("Default");
-    button1.addActionListener(e -> openDefaultFileChooser());
-    JButton button2 = new JButton("ListView");
-    button2.addActionListener(e -> openListViewFileChooser());
-    JButton button3 = new JButton("DetailsView");
-    button3.addActionListener(e -> openDetailsViewFileChooser());
+    JButton defaultButton = new JButton("Default");
+    defaultButton.addActionListener(e -> openDefaultFileChooser());
+    JButton listViewButton = new JButton("ListView");
+    listViewButton.addActionListener(e -> openListViewFileChooser());
+    JButton detailsViewButton = new JButton("DetailsView");
+    detailsViewButton.addActionListener(e -> openDetailsViewFileChooser());
     JPanel p1 = new JPanel();
-    String title1 = "The cell editor selects the whole filename";
+    String title1 = "The cell editor selects the whole file name";
     p1.setBorder(BorderFactory.createTitledBorder(title1));
-    p1.add(button1);
+    p1.add(defaultButton);
     JPanel p2 = new JPanel();
-    String title2 = "The cell editor selects the filename without the extension";
+    String title2 = "The cell editor selects the file name without the extension";
     p2.setBorder(BorderFactory.createTitledBorder(title2));
-    p2.add(button2);
-    p2.add(button3);
+    p2.add(listViewButton);
+    p2.add(detailsViewButton);
     JPanel p = new JPanel(new GridLayout(2, 1));
     p.add(p1);
     p.add(p2);
@@ -46,11 +47,7 @@ public final class MainPanel extends JPanel {
   }
 
   private void openDefaultFileChooser() {
-    JFileChooser chooser = new JFileChooser();
-    int retValue = chooser.showOpenDialog(log.getRootPane());
-    if (retValue == JFileChooser.APPROVE_OPTION) {
-      log.setText(chooser.getSelectedFile().getAbsolutePath());
-    }
+    showOpenDialog(new JFileChooser());
   }
 
   private void openDetailsViewFileChooser() {
@@ -66,10 +63,7 @@ public final class MainPanel extends JPanel {
         .map(JTable.class::cast)
         .findFirst()
         .ifPresent(MainPanel::addCellEditorFocusListener);
-    int retValue = chooser.showOpenDialog(log.getRootPane());
-    if (retValue == JFileChooser.APPROVE_OPTION) {
-      log.setText(chooser.getSelectedFile().getAbsolutePath());
-    }
+    showOpenDialog(chooser);
   }
 
   private void openListViewFileChooser() {
@@ -79,6 +73,10 @@ public final class MainPanel extends JPanel {
         .map(JList.class::cast)
         .findFirst()
         .ifPresent(MainPanel::addCellEditorListener);
+    showOpenDialog(chooser);
+  }
+
+  private void showOpenDialog(JFileChooser chooser) {
     int retValue = chooser.showOpenDialog(log.getRootPane());
     if (retValue == JFileChooser.APPROVE_OPTION) {
       log.setText(chooser.getSelectedFile().getAbsolutePath());
@@ -86,11 +84,12 @@ public final class MainPanel extends JPanel {
   }
 
   private static void selectWithoutExtension(JTextField editor) {
+    // Run after FilePane calls JTextField#selectAll() when editing starts
     EventQueue.invokeLater(() -> {
       String name = editor.getText();
       int end = name.lastIndexOf('.');
-      editor.setSelectionStart(0);
-      editor.setSelectionEnd(end > 0 ? end : name.length());
+      // A leading dot (e.g. ".gitignore") is not treated as an extension separator
+      editor.select(0, end > 0 ? end : name.length());
     });
   }
 
@@ -112,14 +111,17 @@ public final class MainPanel extends JPanel {
     boolean readOnly = UIManager.getBoolean("FileChooser.readOnly");
     TableColumnModel columnModel = table.getColumnModel();
     if (!readOnly && columnModel.getColumnCount() > 0) {
-      TableColumn tc = columnModel.getColumn(0);
-      DefaultCellEditor editor = (DefaultCellEditor) tc.getCellEditor();
-      JTextField tf = (JTextField) editor.getComponent();
-      tf.addFocusListener(new FocusAdapter() {
-        @Override public void focusGained(FocusEvent e) {
-          selectWithoutExtension(tf);
-        }
-      });
+      TableColumn column = columnModel.getColumn(0);
+      Optional.ofNullable(column.getCellEditor())
+          .filter(DefaultCellEditor.class::isInstance)
+          .map(editor -> ((DefaultCellEditor) editor).getComponent())
+          .filter(JTextField.class::isInstance)
+          .map(JTextField.class::cast)
+          .ifPresent(field -> field.addFocusListener(new FocusAdapter() {
+            @Override public void focusGained(FocusEvent e) {
+              selectWithoutExtension(field);
+            }
+          }));
     }
   }
 
