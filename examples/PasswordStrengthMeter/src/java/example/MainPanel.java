@@ -93,7 +93,7 @@ public final class MainPanel extends JPanel {
 }
 
 enum Strength {
-  NONE("", Color.GRAY),
+  NONE("None", Color.GRAY),
   WEAK("Weak", new Color(0xE5_39_35)),
   FAIR("Fair", new Color(0xFB_C0_2D)),
   GOOD("Good", new Color(0x1E_88_E5)),
@@ -113,6 +113,41 @@ enum Strength {
 
   public Color getColor() {
     return color;
+  }
+}
+
+enum CharacterClass {
+  LOWER(26),
+  UPPER(26),
+  DIGIT(10),
+  SYMBOL(33),
+  // A rough estimate for non-ASCII characters
+  OTHER(100);
+
+  private final int size;
+
+  CharacterClass(int size) {
+    this.size = size;
+  }
+
+  public int getSize() {
+    return size;
+  }
+
+  public static CharacterClass fromCodePoint(int cp) {
+    CharacterClass type;
+    if (cp >= 'a' && cp <= 'z') {
+      type = LOWER;
+    } else if (cp >= 'A' && cp <= 'Z') {
+      type = UPPER;
+    } else if (cp >= '0' && cp <= '9') {
+      type = DIGIT;
+    } else if (cp >= ' ' && cp <= '~') {
+      type = SYMBOL;
+    } else {
+      type = OTHER;
+    }
+    return type;
   }
 }
 
@@ -145,17 +180,12 @@ final class PasswordScore {
 // A simplified entropy estimate: effective length * log2(pool size)
 // See also NIST SP 800-63B and zxcvbn for more realistic estimates
 final class PasswordScorer {
-  public static final int MIN_LENGTH = 8;
-  public static final double FAIR_BITS = 40d;
-  public static final double GOOD_BITS = 60d;
-  public static final double STRONG_BITS = 80d;
+  private static final int MIN_LENGTH = 8;
+  private static final double FAIR_BITS = 40d;
+  private static final double GOOD_BITS = 60d;
+  private static final double STRONG_BITS = 80d;
   // The weight of a character that is predictable from the previous ones
-  private static final double PENALTY = .2;
-  private static final int LOWER = 26;
-  private static final int UPPER = 26;
-  private static final int DIGIT = 10;
-  private static final int SYMBOL = 33;
-  private static final int OTHER = 100;
+  private static final double LOW_WEIGHT = .2;
   // A tiny blocklist for the demo, a real application should check a list of
   // commonly used, expected, or compromised passwords
   private static final String[] BLOCKLIST = {
@@ -165,14 +195,16 @@ final class PasswordScorer {
   };
 
   private PasswordScorer() {
-    /* Singleton */
+    /* Utility class */
   }
 
-  public static PasswordScore evaluate(char[] password) {
-    int[] cps = toLowerCodePoints(password);
+  public static PasswordScore evaluate(char... password) {
+    int[] cps = toCodePoints(password);
     try {
       int length = cps.length;
-      int pool = poolSize(password);
+      int pool = poolSize(cps);
+      // The character classes are case-sensitive, but the predictability is not
+      Arrays.setAll(cps, i -> Character.toLowerCase(cps[i]));
       double effective = effectiveLength(cps);
       double bits = pool > 0 ? effective * Math.log(pool) / Math.log(2d) : 0d;
       return new PasswordScore(toStrength(length, bits), bits, length, effective, pool);
@@ -197,81 +229,52 @@ final class PasswordScorer {
     return strength;
   }
 
-  private static int[] toLowerCodePoints(char[] password) {
+  private static int[] toCodePoints(char... password) {
     int[] cps = new int[Character.codePointCount(password, 0, password.length)];
-    int i = 0;
-    int j = 0;
-    while (i < password.length) {
-      int cp = Character.codePointAt(password, i);
-      cps[j++] = Character.toLowerCase(cp);
-      i += Character.charCount(cp);
+    int offset = 0;
+    for (int i = 0; i < cps.length; i++) {
+      cps[i] = Character.codePointAt(password, offset);
+      offset += Character.charCount(cps[i]);
     }
     return cps;
   }
 
-  private static int poolSize(char[] password) {
-    boolean lower = false;
-    boolean upper = false;
-    boolean digit = false;
-    boolean symbol = false;
-    boolean other = false;
-    int i = 0;
-    while (i < password.length) {
-      int cp = Character.codePointAt(password, i);
-      if (cp >= 'a' && cp <= 'z') {
-        lower = true;
-      } else if (cp >= 'A' && cp <= 'Z') {
-        upper = true;
-      } else if (cp >= '0' && cp <= '9') {
-        digit = true;
-      } else if (cp >= ' ' && cp <= '~') {
-        symbol = true;
-      } else {
-        other = true;
-      }
-      i += Character.charCount(cp);
-    }
-    return (lower ? LOWER : 0) + (upper ? UPPER : 0) + (digit ? DIGIT : 0)
-        + (symbol ? SYMBOL : 0) + (other ? OTHER : 0);
+  private static int poolSize(int... cps) {
+    return Arrays.stream(cps)
+        .mapToObj(CharacterClass::fromCodePoint)
+        .distinct()
+        .mapToInt(CharacterClass::getSize)
+        .sum();
   }
 
-  private static double effectiveLength(int[] cps) {
+  private static double effectiveLength(int... cps) {
     boolean[] inWord = markBlocklistWords(cps);
     double total = 0d;
     int prevDelta = 0;
     for (int i = 0; i < cps.length; i++) {
       int cp = cps[i];
-      double weight = 1d;
-      int delta = 0;
-      if (i > 0) {
-        int prev = cps[i - 1];
-        boolean sameKind = isSequenceKind(prev, cp);
-        delta = sameKind ? cp - prev : 0;
-        if (inWord[i]) {
-          // The rest of a blocklisted word, only its first character counts
-          weight = PENALTY;
-        } else if (cp == prev) {
-          // A repeated character: aa, 11
-          weight = PENALTY;
-        } else if (Math.abs(delta) == 1 && delta == prevDelta) {
-          // The third or later character of a sequence: abc, 321
-          weight = PENALTY;
-        }
-      }
+      // -1 is not a valid code point, so the first character is never predictable
+      int prev = i > 0 ? cps[i - 1] : -1;
+      int delta = sequenceDelta(prev, cp);
+      // A repeated character: aa, 11
+      boolean repeated = cp == prev;
+      // The third or later character of a sequence: abc, 321
+      boolean sequential = Math.abs(delta) == 1 && delta == prevDelta;
+      total += inWord[i] || repeated || sequential ? LOW_WEIGHT : 1d;
       prevDelta = delta;
-      total += weight;
     }
     return total;
   }
 
-  private static boolean isSequenceKind(int a, int b) {
-    boolean letters = Character.isLetter(a) && Character.isLetter(b);
-    boolean digits = Character.isDigit(a) && Character.isDigit(b);
-    return letters || digits;
+  // Returns 0 unless both characters are letters or both are digits
+  private static int sequenceDelta(int prev, int cp) {
+    boolean letters = Character.isLetter(prev) && Character.isLetter(cp);
+    boolean digits = Character.isDigit(prev) && Character.isDigit(cp);
+    return letters || digits ? cp - prev : 0;
   }
 
   // Marks the characters of a blocklisted word except for its first character
-  private static boolean[] markBlocklistWords(int[] cps) {
+  private static boolean[] markBlocklistWords(int... cps) {
     boolean[] inWord = new boolean[cps.length];
     for (String word : BLOCKLIST) {
       int len = word.length();
@@ -321,8 +324,8 @@ final class StrengthMeter extends JPanel {
     for (int i = 0; i < segments.length; i++) {
       segments[i].setState(i < level, i == level - 1);
     }
-    String text = strength == Strength.NONE ? "None" : strength.getLabel();
-    getAccessibleContext().setAccessibleDescription("Password strength: " + text);
+    String description = "Password strength: " + strength.getLabel();
+    getAccessibleContext().setAccessibleDescription(description);
   }
 }
 
