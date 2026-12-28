@@ -213,10 +213,7 @@ class HierarchicalCellRenderer extends DefaultTableCellRenderer {
   // and each row paints its bottom line unless the next row continues this row
   public static boolean hasBottomLine(JTable table, int row) {
     int next = row + 1;
-    if (next >= table.getRowCount()) {
-      return true;
-    }
-    Object o = table.getValueAt(next, 0);
+    Object o = next < table.getRowCount() ? table.getValueAt(next, 0) : null;
     return !(o instanceof RowNode && ((RowNode) o).isContinuation());
   }
 }
