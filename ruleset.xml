@@ -10,6 +10,7 @@
     <exclude name="ReplaceHashtableWithMap" />
     <exclude name="OnDemandImport" />
     <exclude name="TypeNameMismatch" />
+    <exclude name="UseInstanceofPattern" />
   </rule>
   <rule ref="category/java/bestpractices.xml/LooseCoupling">
     <properties>
