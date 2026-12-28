@@ -643,16 +643,18 @@ class TabTransferHandler extends TransferHandler {
     DnDTabbedPane target = (DnDTabbedPane) support.getComponent();
     DnDTabbedPane.DropLocation dl = target.getDropLocation();
     return getTransferData(support, localObjectFlavor).map(data -> {
-      DnDTabbedPane src = data.getTabbedPane();
-      int index = dl.getIndex(); // boolean insert = dl.isInsert();
-      int dragTabIndex = src.getDragTabIndex();
-      if (target.equals(src)) {
-        src.convertTab(dragTabIndex, index); // getTargetTabIndex(e.getLocation()));
-      } else {
-        src.exportTab(dragTabIndex, target, index);
-      }
+      moveTab(data.getTabbedPane(), target, dl.getIndex());
       return true;
     }).orElse(false);
+  }
+
+  private static void moveTab(DnDTabbedPane src, DnDTabbedPane target, int index) {
+    int dragTabIndex = src.getDragTabIndex();
+    if (target.equals(src)) {
+      src.convertTab(dragTabIndex, index);
+    } else {
+      src.exportTab(dragTabIndex, target, index);
+    }
   }
 
   private static Optional<DnDTabData> getTransferData(
