@@ -41,51 +41,50 @@ public final class MainPanel extends JPanel {
 
 class ColorWheel extends JPanel {
   private static final int SIZE = 180;
-  private final Image image = makeColorWheelImage();
+  // The soft-clipped color wheel does not depend on the panel size,
+  // so create it only once instead of on every paintComponent(...) call
+  private final transient BufferedImage colorWheelImage = createSoftClippedImage(
+      createColorMap());
 
   @Override protected void paintComponent(Graphics g) {
     super.paintComponent(g);
-    int s = SIZE;
-    Graphics2D g2 = (Graphics2D) g.create();
+    g.drawImage(colorWheelImage, (getWidth() - SIZE) / 2, (getHeight() - SIZE) / 2, this);
+  }
 
+  private static BufferedImage createSoftClippedImage(BufferedImage colorMap) {
     // Soft Clipping
-    GraphicsConfiguration gc = g2.getDeviceConfiguration();
-    BufferedImage buf = gc.createCompatibleImage(s, s, Transparency.TRANSLUCENT);
-    Graphics2D g2d = buf.createGraphics();
-
-    g2d.setComposite(AlphaComposite.Src);
-    g2d.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-    g2d.fill(new Ellipse2D.Float(0f, 0f, s, s));
-
-    g2d.setComposite(AlphaComposite.SrcAtop);
-    g2d.drawImage(image, 0, 0, this);
-    g2d.dispose();
-
-    g2.drawImage(buf, (getWidth() - s) / 2, (getHeight() - s) / 2, this);
+    BufferedImage buf = new BufferedImage(SIZE, SIZE, BufferedImage.TYPE_INT_ARGB);
+    Graphics2D g2 = buf.createGraphics();
+    g2.setComposite(AlphaComposite.Src);
+    g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+    g2.fill(new Ellipse2D.Float(0f, 0f, SIZE, SIZE));
+    g2.setComposite(AlphaComposite.SrcAtop);
+    g2.drawImage(colorMap, 0, 0, null);
     g2.dispose();
+    return buf;
   }
 
   // Colors: a Color Dialog | Java Graphics
   // https://javagraphics.blogspot.com/2007/04/jcolorchooser-making-alternative.html
   //   https://javagraphics.java.net/
   //   http://www.javased.com/index.php?source_dir=SPREAD/src/colorpicker/swing/ColorPickerPanel.java
-  private Image makeColorWheelImage() {
+  private static BufferedImage createColorMap() {
     BufferedImage img = new BufferedImage(SIZE, SIZE, BufferedImage.TYPE_INT_ARGB);
     int[] row = new int[SIZE];
     float radius = SIZE / 2f;
     for (int yi = 0; yi < SIZE; yi++) {
-      float y = yi - radius;
+      // Use the pixel center so that the wheel is symmetric about its center
+      float y = yi + .5f - radius;
       for (int xi = 0; xi < SIZE; xi++) {
-        float x = xi - radius;
-        double theta = Math.atan2(y, x) - 3d * Math.PI / 2d;
-        if (theta < 0) {
-          theta += 2d * Math.PI;
-        }
-        double r = Math.hypot(x, y); // Math.sqrt(x * x + y * y);
+        float x = xi + .5f - radius;
+        // Rotate by 90 degrees so that the hue 0f (red) is at the top.
+        // A negative hue is fine because Color.HSBtoRGB(...) uses only
+        // its fractional part (hue - floor(hue)).
+        double theta = Math.atan2(y, x) + Math.PI / 2d;
         float hue = (float) (theta / (2d * Math.PI));
-        float sat = Math.min((float) (r / radius), 1f);
-        float bri = 1f;
-        row[xi] = Color.HSBtoRGB(hue, sat, bri);
+        float saturation = Math.min((float) (Math.hypot(x, y) / radius), 1f);
+        float brightness = 1f;
+        row[xi] = Color.HSBtoRGB(hue, saturation, brightness);
       }
       img.getRaster().setDataElements(0, yi, SIZE, 1, row);
     }
