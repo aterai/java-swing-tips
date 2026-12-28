@@ -98,7 +98,7 @@ abstract class AbstractPlayer extends SwingWorker<Void, Long> {
 
   protected AbstractPlayer(URL url) {
     super();
-    assert url != null;
+    assert url != null : "url must not be null";
     this.url = url;
   }
 

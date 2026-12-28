@@ -138,8 +138,7 @@ class ZoomAndPanHandler extends MouseAdapter {
       try {
         inverse = coordAndZoomAtf.createInverse();
       } catch (NoninvertibleTransformException ex) {
-        // should never happen
-        assert false;
+        assert false : "should never happen";
       }
     }
     Point2D p2 = new Point();
