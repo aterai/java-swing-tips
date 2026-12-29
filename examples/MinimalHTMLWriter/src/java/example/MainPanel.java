@@ -9,11 +9,9 @@ import java.awt.datatransfer.Clipboard;
 import java.awt.datatransfer.DataFlavor;
 import java.awt.datatransfer.Transferable;
 import java.awt.datatransfer.UnsupportedFlavorException;
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.io.OutputStream;
-import java.io.OutputStreamWriter;
-import java.nio.charset.StandardCharsets;
+import java.io.StringWriter;
+import java.io.Writer;
 import java.util.Arrays;
 import java.util.Objects;
 import java.util.logging.Logger;
@@ -73,7 +71,7 @@ public final class MainPanel extends JPanel {
 }
 
 class SimpleSyntaxDocument extends DefaultStyledDocument {
-  private static final String OPERANDS = ".,";
+  private static final String DELIMITERS = ".,";
 
   @Override public void insertString(int offset, String text, AttributeSet a) throws BadLocationException {
     super.insertString(offset, text, a);
@@ -136,7 +134,7 @@ class SimpleSyntaxDocument extends DefaultStyledDocument {
   }
 
   protected boolean isDelimiter(char ch) {
-    return Character.isWhitespace(ch) || OPERANDS.indexOf(ch) >= 0;
+    return Character.isWhitespace(ch) || DELIMITERS.indexOf(ch) >= 0;
   }
 }
 
@@ -167,52 +165,41 @@ final class TextComponentPopupMenu extends JPopupMenu {
     });
   }
 
-  public void copyHtmlTextToClipboard(JTextPane textPane) {
-    Clipboard clipboard = Toolkit.getDefaultToolkit().getSystemClipboard();
-    int start = textPane.getSelectionStart();
-    int end = textPane.getSelectionEnd();
-    int length = end - start;
-    StyledDocument doc = textPane.getStyledDocument();
-    try (OutputStream os = new ByteArrayOutputStream();
-         OutputStreamWriter writer = new OutputStreamWriter(os, StandardCharsets.UTF_8)) {
-      MinimalHTMLWriter w = new MinimalHTMLWriter(writer, doc, start, length);
-      w.write();
-      writer.flush();
-      String contents = os.toString();
-      // ParserDelegator delegator = new ParserDelegator();
-      // StringBuilder plainBuf = new StringBuilder();
-      // delegator.parse(new StringReader(contents), new HTMLEditorKit.ParserCallback() {
-      //   @Override public void handleText(char[] text, int pos) {
-      //     plainBuf.append(text);
-      //   }
-      // }, Boolean.TRUE);
-      String str = doc.getText(start, length);
-      Transferable transferable = new BasicTransferable(str, contents);
-      clipboard.setContents(transferable, null);
+  private static void copyHtmlTextToClipboard(JTextPane textPane) {
+    try {
+      String html = getSelectedHtml(textPane);
+      String plain = textPane.getSelectedText();
+      setClipboardContents(new BasicTransferable(plain, html));
     } catch (IOException | BadLocationException ex) {
       // Logger.getGlobal().severe(ex::getMessage);
       UIManager.getLookAndFeel().provideErrorFeedback(textPane);
     }
   }
 
-  public void copyHtmlToClipboard(JTextPane textPane) {
-    Clipboard clipboard = Toolkit.getDefaultToolkit().getSystemClipboard();
-    int start = textPane.getSelectionStart();
-    int end = textPane.getSelectionEnd();
-    int length = end - start;
-    StyledDocument styledDocument = textPane.getStyledDocument();
-    try (OutputStream os = new ByteArrayOutputStream();
-         OutputStreamWriter writer = new OutputStreamWriter(os, StandardCharsets.UTF_8)) {
-      MinimalHTMLWriter w = new MinimalHTMLWriter(writer, styledDocument, start, length);
-      w.write();
-      writer.flush();
-      String contents = os.toString();
-      Transferable htmlTransferable = new HtmlTransferable(contents);
-      clipboard.setContents(htmlTransferable, null);
+  private static void copyHtmlToClipboard(JTextPane textPane) {
+    try {
+      setClipboardContents(new HtmlTransferable(getSelectedHtml(textPane)));
     } catch (IOException | BadLocationException ex) {
       // Logger.getGlobal().severe(ex::getMessage);
       UIManager.getLookAndFeel().provideErrorFeedback(textPane);
     }
+  }
+
+  private static String getSelectedHtml(JTextPane textPane)
+      throws IOException, BadLocationException {
+    int start = textPane.getSelectionStart();
+    int length = textPane.getSelectionEnd() - start;
+    StyledDocument doc = textPane.getStyledDocument();
+    // Write to a String directly so that the result does not depend on the default charset
+    try (Writer writer = new StringWriter()) {
+      new MinimalHTMLWriter(writer, doc, start, length).write();
+      return writer.toString();
+    }
+  }
+
+  private static void setClipboardContents(Transferable contents) {
+    Clipboard clipboard = Toolkit.getDefaultToolkit().getSystemClipboard();
+    clipboard.setContents(contents, null);
   }
 
   @Override public void show(Component c, int x, int y) {

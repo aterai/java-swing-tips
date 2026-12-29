@@ -122,7 +122,7 @@ public class BasicTransferable implements Transferable {
     if (isHtmlFlavor(flavor)) {
       return getHtmlTransferData(flavor);
     } else if (isPlainFlavor(flavor)) {
-      return getPlaneTransferData(flavor);
+      return getPlainTransferData(flavor);
     } else if (isStringFlavor(flavor)) {
       return Objects.toString(getPlainData(), "");
     }
@@ -141,11 +141,8 @@ public class BasicTransferable implements Transferable {
   }
 
   private InputStream createInputStream(DataFlavor flavor, String data)
-      throws IOException, UnsupportedFlavorException {
-    String s = getTextCharset(flavor);
-    String cs = Optional.ofNullable(s)
-        .orElseThrow(() -> new UnsupportedFlavorException(flavor));
-    return new ByteArrayInputStream(data.getBytes(cs));
+      throws IOException {
+    return new ByteArrayInputStream(data.getBytes(getTextCharset(flavor)));
   }
 
   // --- richer subclass flavors ----------------------------------------------
@@ -222,7 +219,7 @@ public class BasicTransferable implements Transferable {
   // --- plain text flavors ----------------------------------------------------
 
   /**
-   * Returns whether or not the specified data flavor is an plain flavor that
+   * Returns whether or not the specified data flavor is a plain flavor that
    * is supported.
    *
    * @param flavor  the requested flavor for the data
@@ -248,7 +245,7 @@ public class BasicTransferable implements Transferable {
   }
 
   @SuppressWarnings({"PMD.OnlyOneReturn", "ReturnCount"})
-  private Object getPlaneTransferData(DataFlavor flavor)
+  private Object getPlainTransferData(DataFlavor flavor)
       throws IOException, UnsupportedFlavorException {
     // String data = getPlainData();
     // data = Objects.nonNull(data) ? data : "";
