@@ -10,7 +10,6 @@ import java.awt.event.ItemEvent;
 import java.awt.event.ItemListener;
 import java.time.DayOfWeek;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -24,15 +23,15 @@ public final class MainPanel extends JPanel {
   private MainPanel() {
     super(new BorderLayout());
     JPanel p = new JPanel(new GridLayout(0, 1));
-    p.add(makeComboBox());
-    p.add(makeCheckBoxes());
-    p.add(makeRadioButtons());
+    p.add(createComboBox());
+    p.add(createCheckBoxes());
+    p.add(createRadioButtons());
     add(p, BorderLayout.NORTH);
     add(new JScrollPane(log));
     setPreferredSize(new Dimension(320, 240));
   }
 
-  private Component makeComboBox() {
+  private Component createComboBox() {
     JComboBox<DayOfWeek> combo = new JComboBox<>(DayOfWeek.values());
     combo.addItemListener(e -> {
       ItemSelectable c = e.getItemSelectable();
@@ -43,7 +42,8 @@ public final class MainPanel extends JPanel {
     combo.addActionListener(e -> {
       Object c = e.getSource();
       DayOfWeek dow = combo.getItemAt(combo.getSelectedIndex());
-      boolean b = Objects.equals("comboBoxChanged", e.getActionCommand());
+      // The action command is always "comboBoxChanged", even when the selection is cleared
+      boolean b = combo.getSelectedIndex() >= 0;
       print(e, c.getClass(), b, dow);
     });
 
@@ -58,7 +58,7 @@ public final class MainPanel extends JPanel {
     return p;
   }
 
-  private Component makeCheckBoxes() {
+  private Component createCheckBoxes() {
     ItemListener il = e -> {
       AbstractButton c = (AbstractButton) e.getItemSelectable(); // e.getItem();
       boolean b = e.getStateChange() == ItemEvent.SELECTED;
@@ -91,7 +91,7 @@ public final class MainPanel extends JPanel {
     return new JScrollPane(p);
   }
 
-  private Component makeRadioButtons() {
+  private Component createRadioButtons() {
     ButtonGroup bg = new ButtonGroup();
     ItemListener il = e -> {
       AbstractButton c = (AbstractButton) e.getItemSelectable();
@@ -109,6 +109,8 @@ public final class MainPanel extends JPanel {
         .map(Objects::toString)
         .map(JRadioButton::new)
         .forEach(r -> {
+          // ButtonModel#getActionCommand() returns null unless it is set explicitly
+          r.setActionCommand(r.getText());
           r.addItemListener(il);
           r.addActionListener(al);
           p.add(r);
@@ -119,8 +121,7 @@ public final class MainPanel extends JPanel {
     button0.addActionListener(e -> bg.clearSelection());
 
     JButton button1 = new JButton("MONDAY");
-    button1.addActionListener(e -> Collections.list(bg.getElements()).stream()
-        .findFirst().ifPresent(b -> b.setSelected(!b.isSelected())));
+    button1.addActionListener(e -> bg.getElements().nextElement().setSelected(true));
 
     p.add(button0);
     p.add(button1);
@@ -128,9 +129,9 @@ public final class MainPanel extends JPanel {
   }
 
   private void print(AWTEvent e, Class<?> clz, boolean selected, Object o) {
-    String l = e.getClass().getSimpleName();
-    String s = selected ? "SELECTED" : "DESELECTED";
-    log.append(String.format("%-14s %s %-10s %s%n", l, clz.getSimpleName(), s, o));
+    String event = e.getClass().getSimpleName();
+    String state = selected ? "SELECTED" : "DESELECTED";
+    log.append(String.format("%-14s %s %-10s %s%n", event, clz.getSimpleName(), state, o));
     log.setCaretPosition(log.getDocument().getLength());
   }
 
