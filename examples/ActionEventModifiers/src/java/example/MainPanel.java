@@ -33,20 +33,20 @@ public final class MainPanel extends JPanel {
 
     JPanel p = new JPanel(new GridLayout(2, 1, 5, 5));
     p.setBorder(BorderFactory.createEmptyBorder(5, 5, 5, 5));
-    p.add(makeTextField());
+    p.add(createTextField());
     JButton button = new JButton("TEST: ActionEvent#getModifiers()");
     button.addActionListener(MainPanel::info);
     p.add(button);
     EventQueue.invokeLater(() -> {
       JRootPane root = getRootPane();
-      root.setJMenuBar(makeMenuBar());
+      root.setJMenuBar(createMenuBar());
       root.setDefaultButton(button);
     });
     add(p, BorderLayout.NORTH);
     setPreferredSize(new Dimension(320, 240));
   }
 
-  private static JTextField makeTextField() {
+  private static JTextField createTextField() {
     JTextField field = new JTextField(20);
     // KeyStroke ks = KeyStroke.getKeyStroke(KeyEvent.VK_B, InputEvent.SHIFT_DOWN_MASK);
     String key = "beep";
@@ -76,30 +76,28 @@ public final class MainPanel extends JPanel {
     // BAD EXAMPLE: boolean isShiftDown = (e.getModifiers() & InputEvent.SHIFT_MASK) != 0;
     // Always use ActionEvent.*_MASK instead of InputEvent.*_MASK in ActionListener
     boolean isShiftDown = (e.getModifiers() & ActionEvent.SHIFT_MASK) != 0;
-    if (isShiftDown) {
-      LOGGER.info(() -> name + ": Shift is Down");
-    } else {
-      LOGGER.info(() -> name + ": Shift is Up");
-    }
+    String state = isShiftDown ? "Down" : "Up";
+    LOGGER.info(() -> name + ": Shift is " + state);
+    // AWTEvent.MOUSE_EVENT_MASK has the same value(16) as InputEvent.BUTTON1_MASK,
+    // so this bit is set when the action is triggered by the left mouse button
     if ((e.getModifiers() & AWTEvent.MOUSE_EVENT_MASK) != 0) {
       LOGGER.info(() -> name + ": Mouse event mask");
     }
   }
 
-  private static JMenuBar makeMenuBar() {
+  private static JMenuBar createMenuBar() {
     JMenuBar menuBar = new JMenuBar();
     JMenu menu = menuBar.add(new JMenu("Test"));
     menu.setMnemonic(KeyEvent.VK_T);
-    // JMenuItem item = menu.add(new AbstractAction("beep") {
     JMenuItem item = new JMenuItem(new AbstractAction("beep") {
       @Override public void actionPerformed(ActionEvent e) {
         Toolkit.getDefaultToolkit().beep();
       }
     });
-    menu.add(item).addActionListener(MainPanel::info);
+    item.addActionListener(MainPanel::info);
     item.setAccelerator(KeyStroke.getKeyStroke("shift 1"));
-    item.setMnemonic(KeyEvent.VK_I);
-    // item.addActionListener(MainPanel::info);
+    item.setMnemonic(KeyEvent.VK_B);
+    menu.add(item);
     return menuBar;
   }
 
