@@ -68,37 +68,27 @@ public final class MainPanel extends JPanel {
   }
 
   private static Optional<String> encode(Path path) {
-    Optional<String> op;
+    Optional<String> encoded;
     try {
-      byte[] src = Files.readAllBytes(path);
-      op = Optional.ofNullable(Base64.getEncoder().encodeToString(src));
+      byte[] bytes = Files.readAllBytes(path);
+      encoded = Optional.of(Base64.getEncoder().encodeToString(bytes));
     } catch (IOException ex) {
-      op = Optional.empty();
+      encoded = Optional.empty();
     }
-    return op;
-    // try (ByteArrayOutputStream bos = new ByteArrayOutputStream()) {
-    //   BufferedImage image = ImageIO.read(file);
-    //   ImageIO.write(image, "png", bos);
-    //   bos.flush();
-    //   // byte[] encoded = Base64.getEncoder().encode(bos.toByteArray());
-    //   // textArea.setText(new String(encoded, StandardCharsets.ISO_8859_1));
-    //   textArea.setText(Base64.getEncoder().encodeToString(bos.toByteArray()));
-    // } catch (IOException ex) {
-    //   textArea.setText("error: " + file.getAbsolutePath());
-    // }
+    return encoded;
   }
 
   private static Optional<BufferedImage> decode(String b64) {
-    // byte[] bytes = b64.getBytes(StandardCharsets.ISO_8859_1);
-    // try (InputStream input = new ByteArrayInputStream(Base64.getDecoder().decode(bytes))) {
-    Optional<BufferedImage> op;
+    Optional<BufferedImage> image;
     try (InputStream input = new ByteArrayInputStream(Base64.getDecoder().decode(b64))) {
-      op = Optional.ofNullable(ImageIO.read(input));
-    } catch (IOException ex) {
+      // ImageIO.read(...) returns null if the data is not a supported image format
+      image = Optional.ofNullable(ImageIO.read(input));
+    } catch (IllegalArgumentException | IOException ex) {
+      // Decoder#decode(...) throws IllegalArgumentException if the text is not valid Base64
       Logger.getGlobal().severe(ex::getMessage);
-      op = Optional.empty();
+      image = Optional.empty();
     }
-    return op;
+    return image;
   }
 
   public static void main(String[] args) {
