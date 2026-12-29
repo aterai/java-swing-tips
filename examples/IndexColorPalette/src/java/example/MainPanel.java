@@ -7,11 +7,9 @@ package example;
 import java.awt.*;
 import java.awt.image.BufferedImage;
 import java.awt.image.ColorModel;
-import java.awt.image.DataBuffer;
 import java.awt.image.IndexColorModel;
 import java.io.IOException;
 import java.io.InputStream;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.logging.Logger;
 import javax.imageio.ImageIO;
@@ -22,12 +20,6 @@ public final class MainPanel extends JPanel {
 
   private MainPanel() {
     super(new BorderLayout());
-    JPanel p = new JPanel();
-    JLabel label1 = new JLabel();
-    p.add(label1);
-    JLabel label2 = new JLabel();
-    p.add(label2);
-
     String path = "example/duke.gif";
     ClassLoader cl = Thread.currentThread().getContextClassLoader();
     BufferedImage image = Optional.ofNullable(cl.getResource(path)).map(url -> {
@@ -39,38 +31,29 @@ public final class MainPanel extends JPanel {
       }
       return bi;
     }).orElseGet(MainPanel::createMissingImage);
-    label1.setIcon(new ImageIcon(image));
 
-    ColorModel colorModel = image.getColorModel();
-    IndexColorModel idxColorModel = null;
-    int transIndex;
-    if (colorModel instanceof IndexColorModel) {
-      idxColorModel = (IndexColorModel) colorModel;
-      transIndex = idxColorModel.getTransparentPixel();
-    } else {
-      transIndex = -1;
-    }
-
-    int w = image.getWidth();
-    int h = image.getHeight();
-    DataBuffer dataBuffer = image.getRaster().getDataBuffer();
-    label2.setIcon(new ImageIcon(createImage(dataBuffer, colorModel, w, h, transIndex)));
-
+    Image filledImage;
     JPanel box = new JPanel(new GridBagLayout());
-    if (Objects.nonNull(idxColorModel)) {
-      JList<IndexedColor> palette = createIndexedColorList(idxColorModel);
-      box.add(new JScrollPane(palette), new GridBagConstraints());
+    ColorModel colorModel = image.getColorModel();
+    if (colorModel instanceof IndexColorModel) {
+      IndexColorModel indexColorModel = (IndexColorModel) colorModel;
+      filledImage = fillTransparentPixels(image, indexColorModel, Color.RED);
+      box.add(new JScrollPane(createIndexedColorList(indexColorModel)));
     } else {
-      box.add(new JLabel("No IndexColorModel"), new GridBagConstraints());
+      filledImage = image;
+      box.add(new JLabel("No IndexColorModel"));
     }
 
+    JPanel p = new JPanel();
+    p.add(new JLabel(new ImageIcon(image)));
+    p.add(new JLabel(new ImageIcon(filledImage)));
     add(p, BorderLayout.NORTH);
     add(box);
     setBorder(BorderFactory.createEmptyBorder(2, 2, 2, 2));
     setPreferredSize(new Dimension(320, 240));
   }
 
-  private JList<IndexedColor> createIndexedColorList(IndexColorModel model) {
+  private static JList<IndexedColor> createIndexedColorList(IndexColorModel model) {
     return new JList<IndexedColor>(new PaletteListModel(model)) {
       @Override public void updateUI() {
         setCellRenderer(null);
@@ -86,29 +69,19 @@ public final class MainPanel extends JPanel {
     };
   }
 
-  private static Image createImage(
-      DataBuffer buffer, ColorModel model, int w, int h, int idx) {
-    // DataBufferByte dataBufferByte = null;
-    // if (buffer instanceof DataBufferByte) {
-    //   dataBufferByte = (DataBufferByte) buffer;
-    // } else {
-    //   System.out.println("No DataBufferByte");
-    // }
-    // byte data[] = dataBufferByte.getData();
-    BufferedImage buf = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
-    for (int y = 0; y < h; y++) {
-      for (int x = 0; x < w; x++) {
-        int arrayIndex = x + y * w;
-        // int colorIndex = Byte.toUnsignedInt(data[arrayIndex]);
-        int colorIndex = buffer.getElem(arrayIndex);
-        if (idx == colorIndex) {
-          buf.setRGB(x, y, Color.RED.getRGB());
-        } else {
-          buf.setRGB(x, y, model.getRGB(colorIndex));
-        }
-      }
+  private static Image fillTransparentPixels(
+      BufferedImage image, IndexColorModel model, Color color) {
+    int size = model.getMapSize();
+    int[] palette = new int[size];
+    model.getRGBs(palette);
+    int transparentIndex = model.getTransparentPixel();
+    if (transparentIndex >= 0) {
+      palette[transparentIndex] = color.getRGB();
     }
-    return buf;
+    // Only the palette is replaced, the pixels (color indices) are shared with the original image
+    IndexColorModel filledModel = new IndexColorModel(
+        model.getPixelSize(), size, palette, 0, true, -1, model.getTransferType());
+    return new BufferedImage(filledModel, image.getRaster(), false, null);
   }
 
   private static BufferedImage createMissingImage() {
