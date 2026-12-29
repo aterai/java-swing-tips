@@ -5,7 +5,6 @@
 package example;
 
 import java.awt.*;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.logging.Logger;
@@ -16,36 +15,29 @@ public final class MainPanel extends JPanel {
   private MainPanel() {
     super(new BorderLayout());
     JTabbedPane tabbedPane = new JTabbedPane();
-    tabbedPane.addTab("SpringLayout", makeCmp1());
-    tabbedPane.addTab("Custom BorderLayout", makeCmp2());
+    tabbedPane.addTab("SpringLayout", createSpringLayoutPanel());
+    tabbedPane.addTab("Custom BorderLayout", createBorderLayoutPanel());
     add(tabbedPane);
     setPreferredSize(new Dimension(320, 240));
   }
 
   private static <E> void move(JList<E> from, JList<E> to) {
-    ListSelectionModel sm = from.getSelectionModel();
-    int[] selectedIndices = from.getSelectedIndices();
-    DefaultListModel<E> fromModel = (DefaultListModel<E>) from.getModel();
-    DefaultListModel<E> toModel = (DefaultListModel<E>) to.getModel();
-    List<E> unselectedValues = new ArrayList<>();
-    for (int i = 0; i < fromModel.getSize(); i++) {
-      if (!sm.isSelectedIndex(i)) {
-        unselectedValues.add(fromModel.getElementAt(i));
-      }
-    }
-    if (selectedIndices.length > 0) {
-      for (int i : selectedIndices) {
-        toModel.addElement(fromModel.get(i));
-      }
-      fromModel.clear();
-      // unselectedValues.forEach(fromModel::addElement);
+    List<E> selectedValues = from.getSelectedValuesList();
+    if (!selectedValues.isEmpty()) {
+      DefaultListModel<E> toModel = (DefaultListModel<E>) to.getModel();
+      selectedValues.forEach(toModel::addElement);
+      // Replacing the model is faster than removing many items one by one
+      ListModel<E> fromModel = from.getModel();
       DefaultListModel<E> model = new DefaultListModel<>();
-      unselectedValues.forEach(model::addElement);
+      IntStream.range(0, fromModel.getSize())
+          .filter(i -> !from.isSelectedIndex(i))
+          .mapToObj(fromModel::getElementAt)
+          .forEach(model::addElement);
       from.setModel(model);
     }
   }
 
-  private static <E> JList<E> makeList(ListModel<E> model) {
+  private static <E> JList<E> createList(ListModel<E> model) {
     JList<E> list = new JList<>(model);
     JPopupMenu popup = new JPopupMenu();
     popup.add("reverse").addActionListener(e -> {
@@ -62,18 +54,24 @@ public final class MainPanel extends JPanel {
     return list;
   }
 
-  private static JButton makeButton(String title) {
+  private static JScrollPane createScrollPane(Component view) {
+    JScrollPane scroll = new JScrollPane(view);
+    scroll.setHorizontalScrollBarPolicy(ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
+    return scroll;
+  }
+
+  private static JButton createButton(String title) {
     JButton button = new JButton(title);
     button.setFocusable(false);
     button.setBorder(BorderFactory.createEmptyBorder(2, 8, 2, 8));
     return button;
   }
 
-  private static <E> Component makeCenterBox(JList<E> leftList, JList<E> rightList) {
-    JButton button1 = makeButton(">");
+  private static <E> Component createCenterBox(JList<E> leftList, JList<E> rightList) {
+    JButton button1 = createButton(">");
     button1.addActionListener(e -> move(leftList, rightList));
 
-    JButton button2 = makeButton("<");
+    JButton button2 = createButton("<");
     button2.addActionListener(e -> move(rightList, leftList));
 
     Box box = Box.createVerticalBox();
@@ -86,44 +84,44 @@ public final class MainPanel extends JPanel {
     return box;
   }
 
-  private Component makeCmp1() {
-    JList<String> leftList = makeList(makeModel());
-    JScrollPane lsp = new JScrollPane(leftList);
-    lsp.setHorizontalScrollBarPolicy(ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
+  private static Component createSpringLayoutPanel() {
+    JList<String> leftList = createList(createModel());
+    JScrollPane lsp = createScrollPane(leftList);
+    JList<String> rightList = createList(new DefaultListModel<>());
+    JScrollPane rsp = createScrollPane(rightList);
 
-    JList<String> rightList = makeList(new DefaultListModel<>());
-    JScrollPane rsp = new JScrollPane(rightList);
-    rsp.setHorizontalScrollBarPolicy(ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
-
-    Component box = makeCenterBox(leftList, rightList);
+    Component box = createCenterBox(leftList, rightList);
 
     SpringLayout layout = new SpringLayout();
     JPanel panel = new JPanel(layout);
     panel.setBorder(BorderFactory.createEmptyBorder(5, 5, 5, 5));
 
-    SpringLayout.Constraints centerSpring = layout.getConstraints(box);
-    centerSpring.setWidth(Spring.constant(box.getPreferredSize().width));
+    SpringLayout.Constraints centerConstraints = layout.getConstraints(box);
+    centerConstraints.setWidth(Spring.constant(box.getPreferredSize().width));
 
-    SpringLayout.Constraints leftSpring = layout.getConstraints(lsp);
-    SpringLayout.Constraints rightSpring = layout.getConstraints(rsp);
+    SpringLayout.Constraints leftConstraints = layout.getConstraints(lsp);
+    SpringLayout.Constraints rightConstraints = layout.getConstraints(rsp);
 
-    Spring width = Spring.max(leftSpring.getWidth(), rightSpring.getWidth());
-    leftSpring.setWidth(width);
-    rightSpring.setWidth(width);
+    Spring width = Spring.max(
+        leftConstraints.getWidth(), rightConstraints.getWidth());
+    leftConstraints.setWidth(width);
+    rightConstraints.setWidth(width);
 
-    panel.add(lsp, leftSpring);
-    panel.add(box, centerSpring);
-    panel.add(rsp, rightSpring);
+    panel.add(lsp, leftConstraints);
+    panel.add(box, centerConstraints);
+    panel.add(rsp, rightConstraints);
 
     // TEST1:
-    // Spring height = Spring.max(leftSpring.getHeight(), rightSpring.getHeight());
+    // Spring height = Spring.max(leftConstraints.getHeight(), rightConstraints.getHeight());
     Spring height = layout.getConstraint(SpringLayout.HEIGHT, panel);
-    leftSpring.setHeight(height);
-    rightSpring.setHeight(height);
-    centerSpring.setHeight(height);
+    leftConstraints.setHeight(height);
+    rightConstraints.setHeight(height);
+    centerConstraints.setHeight(height);
 
-    centerSpring.setConstraint(SpringLayout.WEST, leftSpring.getConstraint(SpringLayout.EAST));
-    rightSpring.setConstraint(SpringLayout.WEST, centerSpring.getConstraint(SpringLayout.EAST));
+    centerConstraints.setConstraint(
+        SpringLayout.WEST, leftConstraints.getConstraint(SpringLayout.EAST));
+    rightConstraints.setConstraint(
+        SpringLayout.WEST, centerConstraints.getConstraint(SpringLayout.EAST));
 
     layout.putConstraint(SpringLayout.EAST, panel, 0, SpringLayout.EAST, rsp);
     // TEST1:
@@ -132,26 +130,23 @@ public final class MainPanel extends JPanel {
     return panel;
   }
 
-  private Component makeCmp2() {
-    JList<String> leftList = makeList(makeModel());
-    JScrollPane lsp = new JScrollPane(leftList);
-    lsp.setHorizontalScrollBarPolicy(ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
+  private static Component createBorderLayoutPanel() {
+    JList<String> leftList = createList(createModel());
+    JScrollPane lsp = createScrollPane(leftList);
+    JList<String> rightList = createList(new DefaultListModel<>());
+    JScrollPane rsp = createScrollPane(rightList);
 
-    JList<String> rightList = makeList(new DefaultListModel<>());
-    JScrollPane rsp = new JScrollPane(rightList);
-    rsp.setHorizontalScrollBarPolicy(ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
+    Component box = createCenterBox(leftList, rightList);
 
-    Component box = makeCenterBox(leftList, rightList);
-
-    JPanel panel = new JPanel(new ThreeColumnsLayout(0, 0));
+    JPanel panel = new JPanel(new ThreeColumnLayout(0, 0));
     panel.setBorder(BorderFactory.createEmptyBorder(5, 5, 5, 5));
     panel.add(lsp, BorderLayout.WEST);
-    panel.add(box);
+    panel.add(box, BorderLayout.CENTER);
     panel.add(rsp, BorderLayout.EAST);
     return panel;
   }
 
-  private static ListModel<String> makeModel() {
+  private static ListModel<String> createModel() {
     DefaultListModel<String> model = new DefaultListModel<>();
     model.addElement("loooooooooooooooooooooooooooooooooooong");
     IntStream.range(0, 5000).mapToObj(Objects::toString).forEach(model::addElement);
@@ -180,34 +175,32 @@ public final class MainPanel extends JPanel {
   }
 }
 
-class ThreeColumnsLayout extends BorderLayout {
-  protected ThreeColumnsLayout(int hgp, int vgp) {
-    super(hgp, vgp);
+class ThreeColumnLayout extends BorderLayout {
+  protected ThreeColumnLayout(int hgap, int vgap) {
+    super(hgap, vgap);
   }
 
   @SuppressWarnings("PMD.AvoidSynchronizedStatement")
   @Override public void layoutContainer(Container target) {
     synchronized (target.getTreeLock()) {
       Rectangle r = SwingUtilities.calculateInnerArea((JComponent) target, null);
-      int hgp = getHgap();
-      int wc = r.width;
-      int we = wc / 2;
-      int ww = wc - we;
-      Component c = getLayoutComponent(CENTER);
-      if (Objects.nonNull(c)) {
-        Dimension d = c.getPreferredSize();
-        wc -= d.width + hgp + hgp;
-        we = wc / 2;
-        ww = wc - we;
-        c.setBounds(r.x + hgp + ww, r.y, wc, r.height);
+      int sideWidth = r.width;
+      Component center = getLayoutComponent(CENTER);
+      if (Objects.nonNull(center)) {
+        int centerWidth = center.getPreferredSize().width;
+        int hgap = getHgap();
+        sideWidth = Math.max(0, r.width - centerWidth - hgap * 2);
+        int westWidth = sideWidth - sideWidth / 2;
+        center.setBounds(r.x + westWidth + hgap, r.y, centerWidth, r.height);
       }
-      c = getLayoutComponent(EAST);
-      if (Objects.nonNull(c)) {
-        c.setBounds(r.x + r.width - we, r.y, we, r.height);
+      int eastWidth = sideWidth / 2;
+      Component east = getLayoutComponent(EAST);
+      if (Objects.nonNull(east)) {
+        east.setBounds(r.x + r.width - eastWidth, r.y, eastWidth, r.height);
       }
-      c = getLayoutComponent(WEST);
-      if (Objects.nonNull(c)) {
-        c.setBounds(r.x, r.y, ww, r.height);
+      Component west = getLayoutComponent(WEST);
+      if (Objects.nonNull(west)) {
+        west.setBounds(r.x, r.y, sideWidth - eastWidth, r.height);
       }
     }
   }
