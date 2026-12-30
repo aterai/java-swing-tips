@@ -96,7 +96,8 @@ public final class MainPanel extends JPanel {
   private final class ProgressWorker extends BackgroundTask {
     @Override protected void process(List<ProgressValue> chunks) {
       if (isDisplayable() && !isCancelled()) {
-        chunks.forEach(v -> setProgressValue(this, v));
+        // Only the latest value is displayed, so the older ones can be skipped.
+        setProgressValue(this, chunks.get(chunks.size() - 1));
       } else {
         cancel(true);
       }
@@ -183,25 +184,27 @@ public final class MainPanel extends JPanel {
 }
 
 class ProgressRenderer implements TableCellRenderer {
-  private final JProgressBar progress = new JProgressBar();
+  private final JProgressBar progressBar = new JProgressBar();
   private final TableCellRenderer renderer = new DefaultTableCellRenderer();
 
+  protected ProgressRenderer() {
+    progressBar.setStringPainted(true);
+  }
+
   @Override public Component getTableCellRendererComponent(JTable table, Object value, boolean isSelected, boolean hasFocus, int row, int column) {
-    Component c = renderer.getTableCellRendererComponent(
-        table, value, isSelected, hasFocus, row, column);
+    Component c;
     if (value instanceof ProgressValue) {
       ProgressValue pv = (ProgressValue) value;
-      Integer current = pv.getProgress();
-      Integer lengthOfTask = pv.getLengthOfTask();
-      if (current < 0) {
-        c = renderer.getTableCellRendererComponent(
-            table, "Canceled", isSelected, hasFocus, row, column);
-      } else if (current < lengthOfTask) {
-        progress.setValue(current * 100 / lengthOfTask);
-        progress.setStringPainted(true);
-        progress.setString(String.format("%d/%d", current, lengthOfTask));
-        c = progress;
-      }
+      int current = pv.getProgress();
+      int lengthOfTask = pv.getLengthOfTask();
+      progressBar.setValue(current * 100 / lengthOfTask);
+      progressBar.setString(String.format("%d/%d", current, lengthOfTask));
+      c = progressBar;
+    } else {
+      // The task has not started yet, or SwingWorker#done() has replaced the
+      // progress value with a message.
+      c = renderer.getTableCellRendererComponent(
+          table, value, isSelected, hasFocus, row, column);
     }
     return c;
   }
@@ -234,11 +237,12 @@ class BackgroundTask extends SwingWorker<Integer, ProgressValue> {
   protected String getResultMessage() {
     String text;
     try {
-      int total = get();
-      text = String.format("%s(%dms)%n", total >= 0 ? "Done" : "Disposed", total);
-    } catch (InterruptedException | ExecutionException ex) {
+      text = String.format("Done(%dms)", get());
+    } catch (InterruptedException ex) {
       text = ex.getMessage();
       Thread.currentThread().interrupt();
+    } catch (ExecutionException ex) {
+      text = ex.getMessage();
     }
     return text;
   }
@@ -251,19 +255,19 @@ class BackgroundTask extends SwingWorker<Integer, ProgressValue> {
 }
 
 class ProgressValue {
-  private final Integer progress;
-  private final Integer lengthOfTask;
+  private final int progress;
+  private final int lengthOfTask;
 
-  protected ProgressValue(Integer lengthOfTask, Integer progress) {
+  protected ProgressValue(int lengthOfTask, int progress) {
     this.progress = progress;
     this.lengthOfTask = lengthOfTask;
   }
 
-  public Integer getProgress() {
+  public int getProgress() {
     return progress;
   }
 
-  public Integer getLengthOfTask() {
+  public int getLengthOfTask() {
     return lengthOfTask;
   }
 }
