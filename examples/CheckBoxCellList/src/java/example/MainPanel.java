@@ -22,12 +22,12 @@ import javax.swing.tree.TreeCellRenderer;
 public final class MainPanel extends JPanel {
   private MainPanel() {
     super(new BorderLayout());
-    Box list1 = Box.createVerticalBox();
+    Box box = Box.createVerticalBox();
 
     DefaultListModel<CheckBoxNode> model = new DefaultListModel<>();
-    JList<CheckBoxNode> list2 = new CheckBoxList(model);
+    JList<CheckBoxNode> list = new CheckBoxList(model);
 
-    JTree list3 = new JTree() {
+    JTree tree = new JTree() {
       @Override public void updateUI() {
         // Keep the JTree non-editable until the renderer and editor are set, otherwise
         // BasicTreeUI creates default editors whose TreeSelectionListeners remain in it
@@ -44,9 +44,9 @@ public final class MainPanel extends JPanel {
     };
 
     JPanel p = new JPanel(new GridLayout(1, 3));
-    p.add(createTitledPanel("Box", new JScrollPane(list1)));
-    p.add(createTitledPanel("JList", new JScrollPane(list2)));
-    p.add(createTitledPanel("JTree", new JScrollPane(list3)));
+    p.add(createTitledPanel("Box", new JScrollPane(box)));
+    p.add(createTitledPanel("JList", new JScrollPane(list)));
+    p.add(createTitledPanel("JTree", new JScrollPane(tree)));
 
     DefaultMutableTreeNode root = new DefaultMutableTreeNode("JTree");
     Stream.of("1", "22", "333", "4444", "55555", "6666", "777", "88", "9", "00")
@@ -54,11 +54,11 @@ public final class MainPanel extends JPanel {
           boolean isSelected = title.length() % 2 == 0;
           JCheckBox c = new JCheckBox(title, isSelected);
           c.setAlignmentX(LEFT_ALIGNMENT);
-          list1.add(c);
+          box.add(c);
           model.addElement(new CheckBoxNode(title, isSelected));
           root.add(new DefaultMutableTreeNode(new CheckBoxNode(title, isSelected)));
         });
-    list3.setModel(new DefaultTreeModel(root));
+    tree.setModel(new DefaultTreeModel(root));
 
     add(new JLabel("JCheckBox in ", SwingConstants.CENTER), BorderLayout.NORTH);
     add(p);
@@ -139,8 +139,8 @@ class CheckBoxList extends JList<CheckBoxNode> {
         if (SwingUtilities.isLeftMouseButton(e) && index >= 0) {
           DefaultListModel<CheckBoxNode> m = (DefaultListModel<CheckBoxNode>) getModel();
           CheckBoxNode n = m.get(index);
+          // DefaultListModel#set(...) fires contentsChanged, so the JList is repainted
           m.set(index, new CheckBoxNode(n.getText(), !n.isSelected()));
-          repaint(getCellBounds(index, index));
         }
       }
     };
@@ -155,15 +155,24 @@ class CheckBoxList extends JList<CheckBoxNode> {
   // @see SwingUtilities2.pointOutsidePrefSize(...)
   private boolean pointOutsidePrefSize(Point p) {
     int i = locationToIndex(p);
-    CheckBoxNode cbn = getModel().getElementAt(i);
-    Component c = getCellRenderer().getListCellRendererComponent(this, cbn, i, false, false);
-    Rectangle rect = getCellBounds(i, i);
-    rect.width = c.getPreferredSize().width;
-    return i < 0 || !rect.contains(p);
+    boolean outside = true;
+    // JList#locationToIndex(...) returns -1 if the model is empty
+    if (i >= 0) {
+      CheckBoxNode n = getModel().getElementAt(i);
+      Component c = getCellRenderer().getListCellRendererComponent(this, n, i, false, false);
+      Rectangle rect = getCellBounds(i, i);
+      rect.width = c.getPreferredSize().width;
+      outside = !rect.contains(p);
+    }
+    return outside;
   }
 
   @Override protected void processMouseEvent(MouseEvent e) {
-    if (!pointOutsidePrefSize(e.getPoint())) {
+    // Always process these events, otherwise the selection remains adjusting and
+    // the rollover remains painted when the mouse is released or exits outside the cell
+    int id = e.getID();
+    boolean isEndEvent = id == MouseEvent.MOUSE_RELEASED || id == MouseEvent.MOUSE_EXITED;
+    if (isEndEvent || !pointOutsidePrefSize(e.getPoint())) {
       super.processMouseEvent(e);
     }
   }
@@ -228,10 +237,11 @@ class CheckBoxNodeRenderer implements TreeCellRenderer {
       checkBox.setOpaque(false);
       Object userObject = ((DefaultMutableTreeNode) value).getUserObject();
       if (userObject instanceof CheckBoxNode) {
-        CheckBoxNode node = (CheckBoxNode) userObject;
-        checkBox.setText(node.getText());
-        checkBox.setSelected(node.isSelected());
+        checkBox.setSelected(((CheckBoxNode) userObject).isSelected());
+      } else {
+        checkBox.setSelected(false);
       }
+      checkBox.setText(value.toString());
       c = checkBox;
     } else {
       c = renderer.getTreeCellRendererComponent(
