@@ -43,9 +43,9 @@ public final class MainPanel extends JPanel {
     // column no longer exists in the TableColumnModel when the LookAndFeel is
     // changed. Its value (a SwingWorker) is still available from the TableModel.
     table.removeColumn(table.getColumnModel().getColumn(WORKER_COLUMN));
-    // Sample row without a task: its progress value is already the maximum,
-    // so the renderer displays a text instead of a JProgressBar.
-    addProgressRow("Name 1", 100, null);
+    // Sample row without a task: its value is already a status text,
+    // so the renderer displays it instead of a JProgressBar.
+    addProgressRow("Name 1", "Done(0ms)", null);
 
     JScrollPane scrollPane = new JScrollPane(table);
     scrollPane.getViewport().setBackground(Color.WHITE);
@@ -78,7 +78,7 @@ public final class MainPanel extends JPanel {
   // The SwingWorker acts as the identity of this row: the popup menu uses it
   // to cancel the task of the selected row, and the task itself uses it to
   // look up the cell it has to update.
-  private void addProgressRow(String name, Integer progress, SwingWorker<?, ?> worker) {
+  private void addProgressRow(String name, Object progress, SwingWorker<?, ?> worker) {
     Object[] rowData = {rowNumber, name, progress, worker};
     model.addRow(rowData);
     rowNumber++;
@@ -118,7 +118,8 @@ public final class MainPanel extends JPanel {
   private final class ProgressWorker extends BackgroundTask {
     @Override protected void process(List<Integer> chunks) {
       if (isDisplayable() && !isCancelled()) {
-        chunks.forEach(v -> setProgressValue(this, v));
+        // Only the latest value is displayed, so the older ones can be skipped.
+        setProgressValue(this, chunks.get(chunks.size() - 1));
       } else {
         // The frame has been disposed, so there is no cell to update.
         cancel(true); // executor.shutdown();
@@ -166,6 +167,9 @@ public final class MainPanel extends JPanel {
       SwingWorker<?, ?> worker = (SwingWorker<?, ?>) model.getValueAt(modelRow, WORKER_COLUMN);
       if (Objects.nonNull(worker) && !worker.isDone()) {
         worker.cancel(true);
+        // Newer JDKs do not call SwingWorker#done() if the task is
+        // cancelled while it is still waiting for a free worker thread.
+        model.setValueAt("Cancelled", modelRow, PROGRESS_COLUMN);
         // executor.remove(worker);
       }
       // worker = null;
@@ -193,7 +197,6 @@ public final class MainPanel extends JPanel {
       for (int viewRow : selection) {
         cancelWorker(table.convertRowIndexToModel(viewRow));
       }
-      table.repaint();
     }
   }
 
@@ -231,22 +234,13 @@ class ProgressRenderer extends DefaultTableCellRenderer {
   @Override public Component getTableCellRendererComponent(JTable table, Object value, boolean isSelected, boolean hasFocus, int row, int column) {
     Component c;
     if (value instanceof Integer) {
-      int progress = (int) value;
-      if (0 <= progress && progress < progressBar.getMaximum()) { // < 100
-        // The task is still running: use the JProgressBar as the renderer.
-        progressBar.setValue(progress);
-        c = progressBar;
-      } else {
-        // The task has never published a progress value: fall back to this
-        // DefaultTableCellRenderer(JLabel) and paint a status text.
-        String text = progress < 0 ? "Canceled" : "Done(0ms)";
-        c = super.getTableCellRendererComponent(
-            table, text, isSelected, hasFocus, row, column);
-      }
+      // The task is not done yet: use the JProgressBar as the renderer.
+      progressBar.setValue((int) value);
+      c = progressBar;
     } else {
-      // SwingWorker#done() has replaced the progress value with a message.
+      // The progress value has been replaced with a message.
       c = super.getTableCellRendererComponent(
-          table, Objects.toString(value), isSelected, hasFocus, row, column);
+          table, value, isSelected, hasFocus, row, column);
     }
     return c;
   }
@@ -273,11 +267,12 @@ class BackgroundTask extends SwingWorker<Integer, Integer> {
   protected String getResultMessage() {
     String text;
     try {
-      int total = get();
-      text = String.format("%s(%dms)%n", total >= 0 ? "Done" : "Disposed", total);
-    } catch (InterruptedException | ExecutionException ex) {
+      text = String.format("Done(%dms)", get());
+    } catch (InterruptedException ex) {
       text = ex.getMessage();
       Thread.currentThread().interrupt();
+    } catch (ExecutionException ex) {
+      text = ex.getMessage();
     }
     return text;
   }
