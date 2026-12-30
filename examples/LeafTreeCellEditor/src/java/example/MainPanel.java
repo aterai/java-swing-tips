@@ -11,8 +11,8 @@ import javax.swing.*;
 import javax.swing.event.TreeSelectionListener;
 import javax.swing.tree.DefaultTreeCellEditor;
 import javax.swing.tree.DefaultTreeCellRenderer;
-import javax.swing.tree.TreeCellEditor;
 import javax.swing.tree.TreeNode;
+import javax.swing.tree.TreePath;
 
 public final class MainPanel extends JPanel {
   private MainPanel() {
@@ -38,21 +38,13 @@ public final class MainPanel extends JPanel {
         setEditable(editable);
       }
     };
-    tree2.setCellEditor(createLeafTreeCellEditor(tree2));
+    DefaultTreeCellRenderer renderer = (DefaultTreeCellRenderer) tree2.getCellRenderer();
+    tree2.setCellEditor(new LeafTreeCellEditor(tree2, renderer));
     tree2.setEditable(true);
 
     add(createTitledPanel("DefaultTreeCellEditor", new JScrollPane(tree1)));
     add(createTitledPanel("LeafTreeCellEditor", new JScrollPane(tree2)));
     setPreferredSize(new Dimension(320, 240));
-  }
-
-  private static TreeCellEditor createLeafTreeCellEditor(JTree tree) {
-    return new DefaultTreeCellEditor(tree, (DefaultTreeCellRenderer) tree.getCellRenderer()) {
-      @Override public boolean isCellEditable(EventObject e) {
-        Object o = tree.getLastSelectedPathComponent();
-        return super.isCellEditable(e) && o instanceof TreeNode && ((TreeNode) o).isLeaf();
-      }
-    };
   }
 
   private static Component createTitledPanel(String title, Component c) {
@@ -84,16 +76,19 @@ public final class MainPanel extends JPanel {
   }
 }
 
-// class LeafTreeCellEditor extends DefaultTreeCellEditor {
-//   protected LeafTreeCellEditor(JTree tree, DefaultTreeCellRenderer renderer) {
-//     super(tree, renderer);
-//   }
-//   @Override public boolean isCellEditable(EventObject e) {
-//     Object o = tree.getLastSelectedPathComponent();
-//     if (super.isCellEditable(e) && o instanceof TreeNode) {
-//       return ((TreeNode) o).isLeaf();
-//     } else {
-//       return false;
-//     }
-//   }
-// }
+class LeafTreeCellEditor extends DefaultTreeCellEditor {
+  protected LeafTreeCellEditor(JTree tree, DefaultTreeCellRenderer renderer) {
+    super(tree, renderer);
+  }
+
+  @Override public boolean isCellEditable(EventObject e) {
+    // When multiple nodes are selected, the F2 key edits the lead node, but
+    // JTree#getLastSelectedPathComponent() returns the first selected node
+    TreePath path = tree.getLeadSelectionPath();
+    return super.isCellEditable(e) && path != null && isLeaf(path.getLastPathComponent());
+  }
+
+  private static boolean isLeaf(Object node) {
+    return node instanceof TreeNode && ((TreeNode) node).isLeaf();
+  }
+}
