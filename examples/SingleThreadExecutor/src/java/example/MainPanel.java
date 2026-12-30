@@ -18,6 +18,7 @@ import java.util.stream.IntStream;
 import javax.swing.*;
 import javax.swing.table.DefaultTableCellRenderer;
 import javax.swing.table.DefaultTableModel;
+import javax.swing.table.TableCellRenderer;
 import javax.swing.table.TableColumn;
 import javax.swing.table.TableRowSorter;
 
@@ -38,22 +39,22 @@ public final class MainPanel extends JPanel {
   @SuppressWarnings("PMD.CloseResource")
   private MainPanel() {
     super(new BorderLayout());
-    ExecutorService executor = Executors.newSingleThreadExecutor();
-    table.setComponentPopupMenu(new TablePopupMenu(executor));
     table.setRowSorter(new TableRowSorter<>(model));
     // Hide the last column only once here, not in JTable#updateUI(), because the
     // column no longer exists in the TableColumnModel when the LookAndFeel is
     // changed. Its value (a SwingWorker) is still available from the TableModel.
     table.removeColumn(table.getColumnModel().getColumn(WORKER_COLUMN));
-    addProgressRow("Name 1", 100, null);
+    addProgressRow("Name 1", "Done(0ms)", null);
 
     JScrollPane scrollPane = new JScrollPane(table);
     scrollPane.getViewport().setBackground(Color.WHITE);
-    table.setComponentPopupMenu(new TablePopupMenu(executor));
     table.setFillsViewportHeight(true);
     table.setIntercellSpacing(new Dimension());
     table.setShowGrid(false);
     table.putClientProperty("terminateEditOnFocusLost", true);
+
+    ExecutorService executor = Executors.newSingleThreadExecutor();
+    table.setComponentPopupMenu(new TablePopupMenu(executor));
     table.addHierarchyListener(e -> {
       boolean b = (e.getChangeFlags() & HierarchyEvent.DISPLAYABILITY_CHANGED) != 0;
       if (b && !e.getComponent().isDisplayable()) {
@@ -73,7 +74,7 @@ public final class MainPanel extends JPanel {
     setPreferredSize(new Dimension(320, 240));
   }
 
-  private void addProgressRow(String name, Integer progress, SwingWorker<?, ?> worker) {
+  private void addProgressRow(String name, Object progress, SwingWorker<?, ?> worker) {
     Object[] rowData = {rowNumber, name, progress, worker};
     model.addRow(rowData);
     rowNumber++;
@@ -107,7 +108,8 @@ public final class MainPanel extends JPanel {
   private final class ProgressWorker extends BackgroundTask {
     @Override protected void process(List<Integer> chunks) {
       if (isDisplayable() && !isCancelled()) {
-        chunks.forEach(v -> setProgressValue(this, v));
+        // Only the latest value is displayed, so the older ones can be skipped.
+        setProgressValue(this, chunks.get(chunks.size() - 1));
       } else {
         cancel(true);
       }
@@ -146,6 +148,9 @@ public final class MainPanel extends JPanel {
       SwingWorker<?, ?> worker = (SwingWorker<?, ?>) model.getValueAt(modelRow, WORKER_COLUMN);
       if (Objects.nonNull(worker) && !worker.isDone()) {
         worker.cancel(true);
+        // Newer JDKs do not call SwingWorker#done() if the task is
+        // cancelled while it is still waiting in the queue of the executor.
+        model.setValueAt("Cancelled", modelRow, PROGRESS_COLUMN);
       }
     }
 
@@ -166,7 +171,6 @@ public final class MainPanel extends JPanel {
       for (int viewRow : selection) {
         cancelWorker(table.convertRowIndexToModel(viewRow));
       }
-      table.repaint();
     }
   }
 
@@ -193,25 +197,23 @@ public final class MainPanel extends JPanel {
   }
 }
 
-class ProgressRenderer extends DefaultTableCellRenderer {
+class ProgressRenderer implements TableCellRenderer {
   private final JProgressBar progressBar = new JProgressBar();
+  private final TableCellRenderer renderer = new DefaultTableCellRenderer();
+
+  protected ProgressRenderer() {
+    progressBar.setBorder(BorderFactory.createEmptyBorder(2, 2, 2, 2));
+  }
 
   @Override public Component getTableCellRendererComponent(JTable table, Object value, boolean isSelected, boolean hasFocus, int row, int column) {
     Component c;
     if (value instanceof Integer) {
-      int i = (int) value;
-      if (0 <= i && i < progressBar.getMaximum()) { // < 100
-        progressBar.setValue(i);
-        progressBar.setBorder(BorderFactory.createEmptyBorder(2, 2, 2, 2));
-        c = progressBar;
-      } else {
-        String text = i < 0 ? "Canceled" : "Done(0ms)";
-        c = super.getTableCellRendererComponent(
-            table, text, isSelected, hasFocus, row, column);
-      }
+      progressBar.setValue((int) value);
+      c = progressBar;
     } else {
-      c = super.getTableCellRendererComponent(
-          table, Objects.toString(value), isSelected, hasFocus, row, column);
+      // The progress value has been replaced with a message.
+      c = renderer.getTableCellRendererComponent(
+          table, value, isSelected, hasFocus, row, column);
     }
     return c;
   }
@@ -235,11 +237,12 @@ class BackgroundTask extends SwingWorker<Integer, Integer> {
   protected String getResultMessage() {
     String text;
     try {
-      int total = get();
-      text = String.format("%s(%dms)%n", total >= 0 ? "Done" : "Disposed", total);
-    } catch (InterruptedException | ExecutionException ex) {
+      text = String.format("Done(%dms)", get());
+    } catch (InterruptedException ex) {
       text = ex.getMessage();
       Thread.currentThread().interrupt();
+    } catch (ExecutionException ex) {
+      text = ex.getMessage();
     }
     return text;
   }
