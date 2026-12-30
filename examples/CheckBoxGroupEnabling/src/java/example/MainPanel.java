@@ -28,13 +28,14 @@ import javax.swing.tree.ExpandVetoException;
 import javax.swing.tree.TreeCellEditor;
 import javax.swing.tree.TreeCellRenderer;
 import javax.swing.tree.TreeModel;
+import javax.swing.tree.TreeNode;
 import javax.swing.tree.TreePath;
 
 public final class MainPanel extends JPanel {
   private MainPanel() {
     super(new GridLayout(1, 2));
     Box verticalBox = Box.createVerticalBox();
-    Map<String, Component> map = new ConcurrentHashMap<>();
+    Map<TreeNode, Component> map = new ConcurrentHashMap<>();
     JTree tree = createTree();
     TreeModel model = tree.getModel();
     DefaultMutableTreeNode root = (DefaultMutableTreeNode) model.getRoot();
@@ -58,19 +59,16 @@ public final class MainPanel extends JPanel {
   }
 
   private static void addCheckBox(
-      DefaultMutableTreeNode n, JCheckBox c, Map<String, Component> map, Box box) {
-    map.put(c.getText(), c);
+      DefaultMutableTreeNode n, JCheckBox c, Map<TreeNode, Component> map, Box box) {
+    // Use the node itself as the key, so nodes with the same name are distinguished
+    map.put(n, c);
     if (!n.isLeaf()) {
       box.add(Box.createVerticalStrut(5));
       c.addActionListener(e -> {
         boolean enabled = ((JCheckBox) e.getSource()).isSelected();
         Collections.list((Enumeration<?>) n.children()).stream()
-            .filter(DefaultMutableTreeNode.class::isInstance)
-            .map(DefaultMutableTreeNode.class::cast)
-            .map(child -> (CheckBoxNode) child.getUserObject())
-            .map(CheckBoxNode::getText)
             .map(map::get)
-            .forEach(cbx -> cbx.setEnabled(enabled));
+            .forEach(child -> child.setEnabled(enabled));
       });
     }
     c.setEnabled(!n.isLeaf());
@@ -269,26 +267,29 @@ class CheckBoxStatusUpdateListener implements TreeModelListener {
   private final AtomicBoolean adjusting = new AtomicBoolean();
 
   @Override public void treeNodesChanged(TreeModelEvent e) {
-    if (!adjusting.get()) {
-      adjusting.set(true);
+    // TreeModelEvent#getChildren() returns null if the root node has changed,
+    // but the root node is hidden and has no check box, so ignore it
+    Object[] children = e.getChildren();
+    if (adjusting.get() || Objects.isNull(children)) {
+      return;
+    }
+    adjusting.set(true);
+    try {
       DefaultTreeModel model = (DefaultTreeModel) e.getSource();
-      Object[] children = e.getChildren();
-      boolean isOneSelected = Objects.nonNull(children) && children.length == 1;
-      Object current = isOneSelected ? children[0] : model.getRoot();
-      if (current instanceof DefaultMutableTreeNode) {
-        DefaultMutableTreeNode node = (DefaultMutableTreeNode) current;
-        boolean selected = ((CheckBoxNode) node.getUserObject()).isSelected();
-        for (Object child : e.getChildren()) {
-          updateAllChildrenUserObject((DefaultMutableTreeNode) child, selected);
+      for (Object o : children) {
+        if (o instanceof DefaultMutableTreeNode) {
+          updateDescendants(model, (DefaultMutableTreeNode) o);
         }
-        TreePath treePath = e.getTreePath();
-        model.nodeChanged((DefaultMutableTreeNode) treePath.getLastPathComponent());
       }
+    } finally {
+      // Always reset the flag, otherwise this listener stops working after an exception
       adjusting.set(false);
     }
   }
 
-  private void updateAllChildrenUserObject(DefaultMutableTreeNode parent, boolean enabled) {
+  // Enable the descendant nodes only when the parent node is selected
+  private void updateDescendants(DefaultTreeModel model, DefaultMutableTreeNode parent) {
+    boolean enabled = ((CheckBoxNode) parent.getUserObject()).isSelected();
     // Java 9: Collections.list(parent.breadthFirstEnumeration()).stream()
     Collections.list((Enumeration<?>) parent.breadthFirstEnumeration()).stream()
         .filter(DefaultMutableTreeNode.class::isInstance)
@@ -297,6 +298,7 @@ class CheckBoxStatusUpdateListener implements TreeModelListener {
         .forEach(node -> {
           CheckBoxNode check = (CheckBoxNode) node.getUserObject();
           node.setUserObject(new CheckBoxNode(check.getText(), check.isSelected(), enabled));
+          model.nodeChanged(node);
         });
   }
 
