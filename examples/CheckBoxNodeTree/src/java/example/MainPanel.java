@@ -120,21 +120,26 @@ public final class MainPanel extends JPanel {
 
 class CheckBoxNodeRenderer implements TreeCellRenderer {
   private final JCheckBox checkBox = new JCheckBox();
-  private final DefaultTreeCellRenderer renderer = new DefaultTreeCellRenderer();
+  private final TreeCellRenderer renderer = new DefaultTreeCellRenderer();
+
+  protected CheckBoxNodeRenderer() {
+    // These properties do not depend on the node, so set them only once
+    checkBox.setOpaque(false);
+    checkBox.setFocusable(false);
+  }
 
   @Override public Component getTreeCellRendererComponent(JTree tree, Object value, boolean selected, boolean expanded, boolean leaf, int row, boolean hasFocus) {
     Component c;
     if (leaf && value instanceof DefaultMutableTreeNode) {
       checkBox.setEnabled(tree.isEnabled());
       checkBox.setFont(tree.getFont());
-      checkBox.setOpaque(false);
-      checkBox.setFocusable(false);
       Object userObject = ((DefaultMutableTreeNode) value).getUserObject();
       if (userObject instanceof CheckBoxNode) {
-        CheckBoxNode node = (CheckBoxNode) userObject;
-        checkBox.setText(node.getText());
-        checkBox.setSelected(node.isSelected());
+        checkBox.setSelected(((CheckBoxNode) userObject).isSelected());
+      } else {
+        checkBox.setSelected(false);
       }
+      checkBox.setText(value.toString());
       c = checkBox;
     } else {
       c = renderer.getTreeCellRendererComponent(
