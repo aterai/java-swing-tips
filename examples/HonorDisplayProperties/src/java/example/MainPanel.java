@@ -6,7 +6,6 @@ package example;
 
 import java.awt.*;
 import java.util.Enumeration;
-import java.util.Objects;
 import java.util.logging.Logger;
 import javax.swing.*;
 import javax.swing.text.Style;
@@ -29,25 +28,21 @@ public final class MainPanel extends JPanel {
     buf.append("<html>JEditorPane#setFont(new Font('Serif', Font.PLAIN, 16));<br />");
     HTMLEditorKit htmlEditorKit = (HTMLEditorKit) editor.getEditorKit();
     StyleSheet styles = htmlEditorKit.getStyleSheet();
-    // System.out.println(styles);
-    Enumeration<?> rules = styles.getStyleNames();
-    while (rules.hasMoreElements()) {
-      String name = rules.nextElement().toString();
-      if (Objects.equals("body", name)) {
-        Style rule = styles.getRule(name);
-        Enumeration<?> attrs = rule.getAttributeNames();
-        while (attrs.hasMoreElements()) {
-          Object a = attrs.nextElement();
-          buf.append(String.format("%s: %s<br />", a, rule.getAttribute(a)));
-        }
+    // The style named "body" in the default style sheet of the HTMLEditorKit
+    Style rule = styles.getStyle("body");
+    if (rule != null) {
+      Enumeration<?> names = rule.getAttributeNames();
+      while (names.hasMoreElements()) {
+        Object name = names.nextElement();
+        buf.append(String.format("%s: %s<br />", name, rule.getAttribute(name)));
       }
     }
     editor.setText(buf.toString());
 
     JCheckBox check = new JCheckBox("JEditorPane.HONOR_DISPLAY_PROPERTIES");
     check.addActionListener(e -> {
-      boolean flg = ((JCheckBox) e.getSource()).isSelected();
-      editor.putClientProperty(JEditorPane.HONOR_DISPLAY_PROPERTIES, flg);
+      boolean honor = check.isSelected();
+      editor.putClientProperty(JEditorPane.HONOR_DISPLAY_PROPERTIES, honor);
     });
     // check.addActionListener(e -> {
     //   HTMLEditorKit kit = (HTMLEditorKit) editor.getEditorKit();
