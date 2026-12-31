@@ -83,6 +83,11 @@ class TriStateCheckBox extends JCheckBox {
     }
     setOpaque(false);
   }
+
+  public void setStatus(Status status) {
+    setIcon(status == Status.INDETERMINATE ? new IndeterminateIcon() : null);
+    setSelected(status == Status.SELECTED);
+  }
 }
 
 class IndeterminateIcon implements Icon {

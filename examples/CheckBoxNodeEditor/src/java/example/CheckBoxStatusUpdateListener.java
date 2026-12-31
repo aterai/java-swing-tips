@@ -160,19 +160,15 @@ class CheckBoxNodeRenderer implements TreeCellRenderer {
   @Override public Component getTreeCellRendererComponent(JTree tree, Object value, boolean selected, boolean expanded, boolean leaf, int row, boolean hasFocus) {
     Component c = renderer.getTreeCellRendererComponent(
         tree, value, selected, expanded, leaf, row, hasFocus);
-    if (value instanceof DefaultMutableTreeNode && c instanceof JLabel) {
+    if (value instanceof DefaultMutableTreeNode) {
       checkBox.setEnabled(tree.isEnabled());
       checkBox.setFont(tree.getFont());
-      JLabel l = (JLabel) c;
       Object userObject = ((DefaultMutableTreeNode) value).getUserObject();
       if (userObject instanceof CheckBoxNode) {
-        CheckBoxNode node = (CheckBoxNode) userObject;
-        boolean indeterminate = node.getStatus() == Status.INDETERMINATE;
-        checkBox.setIcon(indeterminate ? new IndeterminateIcon() : null);
-        l.setText(node.getLabel());
-        checkBox.setSelected(node.getStatus() == Status.SELECTED);
+        // The label text is already set, since CheckBoxNode#toString() returns the label
+        checkBox.setStatus(((CheckBoxNode) userObject).getStatus());
       }
-      panel.add(l);
+      panel.add(c);
       c = panel;
     }
     c.setFont(tree.getFont());
@@ -207,18 +203,13 @@ class CheckBoxNodeEditor extends AbstractCellEditor implements TreeCellEditor {
   @Override public Component getTreeCellEditorComponent(JTree tree, Object value, boolean selected, boolean expanded, boolean leaf, int row) {
     Component c = renderer.getTreeCellRendererComponent(
         tree, value, true, expanded, leaf, row, true);
-    if (value instanceof DefaultMutableTreeNode && c instanceof JLabel) {
+    if (value instanceof DefaultMutableTreeNode) {
       checkBox.setEnabled(tree.isEnabled());
       checkBox.setFont(tree.getFont());
-      // checkBox.setFocusable(false);
-      // checkBox.setOpaque(false);
       Object userObject = ((DefaultMutableTreeNode) value).getUserObject();
       if (userObject instanceof CheckBoxNode) {
         CheckBoxNode node = (CheckBoxNode) userObject;
-        boolean indeterminate = node.getStatus() == Status.INDETERMINATE;
-        checkBox.setIcon(indeterminate ? new IndeterminateIcon() : null);
-        ((JLabel) c).setText(node.getLabel());
-        checkBox.setSelected(node.getStatus() == Status.SELECTED);
+        checkBox.setStatus(node.getStatus());
         label = node.getLabel();
       }
       panel.add(c);
