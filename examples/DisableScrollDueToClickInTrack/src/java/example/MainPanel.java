@@ -40,13 +40,13 @@ public final class MainPanel extends JPanel {
 
     Box box = Box.createVerticalBox();
     box.setBorder(BorderFactory.createEmptyBorder(10, 10, 10, 10));
-    box.add(makeTitledPanel("Default", slider0));
+    box.add(createTitledPanel("Default", slider0));
     box.add(Box.createVerticalStrut(20));
     box.add(new JLabel(" disable scroll due to click in track"));
     box.add(Box.createVerticalStrut(10));
-    box.add(makeTitledPanel("Override TrackListener#shouldScroll(...): false", slider1));
+    box.add(createTitledPanel("Override TrackListener#shouldScroll(...): false", slider1));
     box.add(Box.createVerticalStrut(10));
-    box.add(makeTitledPanel("JLayer + Slider.onlyLeftMouseButtonDrag: false", layer));
+    box.add(createTitledPanel("JLayer + Slider.onlyLeftMouseButtonDrag: false", layer));
     box.add(Box.createVerticalGlue());
     for (Component c : box.getComponents()) {
       ((JComponent) c).setAlignmentX(LEFT_ALIGNMENT);
@@ -55,7 +55,7 @@ public final class MainPanel extends JPanel {
     setPreferredSize(new Dimension(320, 240));
   }
 
-  private static Component makeTitledPanel(String title, Component c) {
+  private static Component createTitledPanel(String title, Component c) {
     JPanel p = new JPanel(new BorderLayout());
     p.setBorder(BorderFactory.createTitledBorder(title));
     p.add(c, BorderLayout.NORTH);
@@ -129,15 +129,18 @@ class DisableLeftPressedLayerUI<V extends Component> extends LayerUI<V> {
 
   @Override protected void processMouseEvent(MouseEvent e, JLayer<? extends V> l) {
     if (e.getID() == MouseEvent.MOUSE_PRESSED && SwingUtilities.isLeftMouseButton(e)) {
+      // Keep the keyboard modifiers and replace only the left button with the right button
+      int modifiers = e.getModifiersEx() & ~InputEvent.BUTTON1_DOWN_MASK
+          | InputEvent.BUTTON3_DOWN_MASK;
       e.getComponent().dispatchEvent(new MouseEvent(
           e.getComponent(),
           e.getID(), e.getWhen(),
-          InputEvent.BUTTON3_DOWN_MASK, // e.getModifiers(),
+          modifiers,
           e.getX(), e.getY(),
           e.getXOnScreen(), e.getYOnScreen(),
           e.getClickCount(),
           e.isPopupTrigger(),
-          MouseEvent.BUTTON3)); // e.getButton());
+          MouseEvent.BUTTON3));
       e.consume();
     }
   }
