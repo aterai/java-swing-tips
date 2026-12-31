@@ -33,6 +33,10 @@ public final class MainPanel extends JPanel {
       TableColumn progressColumn = getColumnModel().getColumn(progressIndex);
       progressColumn.setCellRenderer(new ProgressRenderer());
     }
+
+    @Override public boolean isCellEditable(int row, int column) {
+      return false;
+    }
   };
   private int rowNumber;
 
