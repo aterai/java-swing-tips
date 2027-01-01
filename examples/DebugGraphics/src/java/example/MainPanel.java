@@ -13,9 +13,10 @@ import javax.swing.table.TableModel;
 public final class MainPanel extends JPanel {
   private MainPanel() {
     super(new BorderLayout());
-    JTable table = new JTable(makeModel());
+    JTable table = new JTable(createModel());
     table.setAutoCreateRowSorter(true);
 
+    // Paint directly to the screen; flashing is not visible in an offscreen buffer
     RepaintManager repaintManager = RepaintManager.currentManager(table);
     repaintManager.setDoubleBufferingEnabled(false);
     table.setDebugGraphicsOptions(
@@ -25,7 +26,7 @@ public final class MainPanel extends JPanel {
     setPreferredSize(new Dimension(320, 240));
   }
 
-  private static TableModel makeModel() {
+  private static TableModel createModel() {
     String[] columnNames = {"String", "Integer", "Boolean"};
     Object[][] data = {
         {"aaa", 12, true}, {"bbb", 5, false}, {"ccc", 92, true},
