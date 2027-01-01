@@ -13,28 +13,24 @@ import java.util.logging.Logger;
 import javax.swing.*;
 
 public final class MainPanel extends JPanel {
+  private static final String TITLE_KEY = "ProgressMonitor.progressText";
   private final JTextArea log = new JTextArea();
 
   private MainPanel() {
     super(new BorderLayout(5, 5));
-    String key = "ProgressMonitor.progressText";
     log.setEditable(false);
-    log.append(String.format("%s: %s%n", key, UIManager.getString(key)));
+    log.append(String.format("%s: %s%n", TITLE_KEY, UIManager.getString(TITLE_KEY)));
 
     JTextField textField = new JTextField("Title Progress...");
     JCheckBox check = new JCheckBox("Default");
-    check.addActionListener(e -> {
-      JCheckBox src = (JCheckBox) e.getSource();
-      textField.setEnabled(!src.isSelected());
-    });
+    check.addActionListener(e -> textField.setEnabled(!check.isSelected()));
 
     JButton runButton = new JButton("run");
     runButton.addActionListener(e -> {
-      JButton b = (JButton) e.getSource();
-      b.setEnabled(false);
-      UIManager.put(key, check.isSelected() ? null : textField.getText());
-      SwingWorker<String, String> worker = getWorker(b);
-      worker.execute();
+      runButton.setEnabled(false);
+      // Putting null removes the key, so the localized default title is used
+      UIManager.put(TITLE_KEY, check.isSelected() ? null : textField.getText());
+      createWorker(runButton).execute();
     });
 
     Box box = Box.createHorizontalBox();
@@ -50,9 +46,8 @@ public final class MainPanel extends JPanel {
     setPreferredSize(new Dimension(320, 240));
   }
 
-  private SwingWorker<String, String> getWorker(JButton runButton) {
+  private SwingWorker<String, String> createWorker(JButton runButton) {
     ProgressMonitor monitor = new ProgressMonitor(this, "message", "note", 0, 100);
-    monitor.setProgress(0);
     SwingWorker<String, String> worker = new BackgroundTask() {
       @Override protected void process(List<String> chunks) {
         chunks.forEach(monitor::setNote);
@@ -135,11 +130,16 @@ class ProgressListener implements PropertyChangeListener {
     Object o = e.getSource();
     boolean isProgress = "progress".equals(e.getPropertyName());
     if (isProgress && o instanceof SwingWorker) {
-      monitor.setProgress((Integer) e.getNewValue());
-      SwingWorker<?, ?> task = (SwingWorker<?, ?>) o;
-      if (task.isDone() || monitor.isCanceled()) {
-        task.cancel(true);
-      }
+      updateProgress((SwingWorker<?, ?>) o, (Integer) e.getNewValue());
+    }
+  }
+
+  private void updateProgress(SwingWorker<?, ?> task, int progress) {
+    if (monitor.isCanceled()) {
+      task.cancel(true);
+    } else if (!task.isDone()) {
+      // An event delivered after the task is done would reopen the closed dialog
+      monitor.setProgress(progress);
     }
   }
 }
