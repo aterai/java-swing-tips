@@ -10,12 +10,11 @@ import java.awt.event.KeyAdapter;
 import java.awt.event.KeyListener;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseListener;
-import java.awt.image.BufferedImage;
 import java.beans.PropertyChangeEvent;
-import java.util.Optional;
 import java.util.logging.Logger;
 import javax.swing.*;
 import javax.swing.plaf.LayerUI;
+import javax.swing.plaf.basic.BasicHTML;
 
 public final class MainPanel extends JPanel {
   private MainPanel() {
@@ -38,13 +37,13 @@ public final class MainPanel extends JPanel {
 
     JCheckBox check = new JCheckBox("setEnabled", true);
     check.addActionListener(e -> {
-      boolean isSelected = ((JCheckBox) e.getSource()).isSelected();
-      button1.setEnabled(isSelected);
-      button2.setEnabled(isSelected);
-      button2.setForeground(isSelected ? Color.BLACK : Color.RED);
-      layer3.setLocked(!isSelected);
-      button4.setEnabled(isSelected);
-      layer5.setLocked(!isSelected);
+      boolean enabled = check.isSelected();
+      button1.setEnabled(enabled);
+      button2.setEnabled(enabled);
+      button2.setForeground(enabled ? UIManager.getColor("Button.foreground") : Color.RED);
+      layer3.setLocked(!enabled);
+      button4.setEnabled(enabled);
+      layer5.setLocked(!enabled);
     });
 
     JPanel p1 = new JPanel();
@@ -81,8 +80,9 @@ public final class MainPanel extends JPanel {
     JPopupMenu pop = new JPopupMenu();
     pop.add(title);
     JButton button = new JButton(title);
-    if (!title.isEmpty()) {
-      button.setMnemonic(title.codePointAt(0));
+    if (!title.isEmpty() && !BasicHTML.isHTMLString(title)) {
+      // The virtual key code of a letter key is its uppercase letter: 's' (115) is VK_F4
+      button.setMnemonic(Character.toUpperCase(title.codePointAt(0)));
     }
     button.setToolTipText(title);
     button.setComponentPopupMenu(pop);
@@ -121,7 +121,7 @@ class DisableInputLayerUI<V extends AbstractButton> extends LayerUI<V> {
     /* Do nothing */
   };
   private boolean isBlocking;
-  private transient BufferedImage buf;
+  private int mnemonic;
 
   @Override public void installUI(JComponent c) {
     super.installUI(c);
@@ -178,9 +178,15 @@ class DisableInputLayerUI<V extends AbstractButton> extends LayerUI<V> {
     if (CMD_BLOCKING.equals(e.getPropertyName())) {
       AbstractButton b = l.getView();
       b.setFocusable(!isBlocking);
-      b.setMnemonic(isBlocking ? 0 : b.getText().codePointAt(0));
-      b.setForeground(isBlocking ? Color.RED : Color.BLACK);
-      l.getGlassPane().setVisible((Boolean) e.getNewValue());
+      if (isBlocking) {
+        mnemonic = b.getMnemonic();
+        b.setMnemonic(0);
+        b.setForeground(Color.RED);
+      } else {
+        b.setMnemonic(mnemonic);
+        b.setForeground(UIManager.getColor("Button.foreground"));
+      }
+      l.getGlassPane().setVisible(isBlocking);
     }
   }
 
@@ -188,25 +194,15 @@ class DisableInputLayerUI<V extends AbstractButton> extends LayerUI<V> {
     if (c instanceof JLayer) {
       Component view = ((JLayer<?>) c).getView();
       if (isBlocking) {
-        Dimension d = view.getSize();
-        int w = d.width;
-        int h = d.height;
-        BufferedImage img = Optional.ofNullable(buf)
-            .filter(bi -> bi.getWidth() == w && bi.getHeight() == h)
-            .orElseGet(() -> new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB));
-
-        Graphics2D g2 = img.createGraphics();
+        // Paint directly: reusing an image without clearing it makes the button gradually opaque
+        Graphics2D g2 = (Graphics2D) g.create();
         g2.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, .25f));
         // NimbusLookAndFeel bug???: super.paint(g2, c);
         view.paint(g2);
         g2.dispose();
-
-        g.drawImage(img, 0, 0, c);
-        buf = img;
       } else {
         // NimbusLookAndFeel bug???: super.paint(g, c);
         view.paint(g);
-        // super.paint(g2, (JComponent) view);
       }
     }
   }
