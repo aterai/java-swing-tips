@@ -13,7 +13,7 @@ import java.util.logging.Logger;
 import javax.swing.*;
 
 public final class MainPanel extends JPanel {
-  private static final Color AFC = new Color(0xEC_64_64);
+  private static final Color ACCELERATOR_COLOR = new Color(0xEC_64_64);
   private final JPopupMenu popup = new JPopupMenu();
 
   private MainPanel() {
@@ -34,7 +34,6 @@ public final class MainPanel extends JPanel {
     sub.add("MenuItem3").setAccelerator(ks3);
     sub.add(new JCheckBoxMenuItem("JCheckBoxMenuItem")).setAccelerator(ks4);
     sub.add(new JRadioButtonMenuItem("JRadioButtonMenuItem")).setAccelerator(ks5);
-    menu.add(sub);
 
     JMenuBar mb = new JMenuBar();
     mb.add(menu);
@@ -55,50 +54,42 @@ public final class MainPanel extends JPanel {
     // popup.add(menu2).setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_6, 0));
 
     add(new JScrollPane(tree));
-    add(makeCheckBox(), BorderLayout.SOUTH);
+    add(createCheckBox(), BorderLayout.SOUTH);
     setPreferredSize(new Dimension(320, 240));
   }
 
-  private JCheckBox makeCheckBox() {
+  private JCheckBox createCheckBox() {
     JCheckBox check = new JCheckBox("change accelerator") {
       @Override public void updateUI() {
         super.updateUI();
         changeAccelerator(isSelected());
       }
     };
-    check.addActionListener(e -> {
-      changeAccelerator(((JCheckBox) e.getSource()).isSelected());
-      SwingUtilities.updateComponentTreeUI(getRootPane());
-    });
+    // JCheckBox#updateUI() is also called here, so changeAccelerator(...) is executed
+    check.addActionListener(e -> SwingUtilities.updateComponentTreeUI(getRootPane()));
     return check;
   }
 
   private void changeAccelerator(boolean selected) {
-    Color color1;
-    Color color2;
-    Font font;
+    // Always derive from the current LookAndFeel defaults, not from the overridden values
+    UIDefaults def = UIManager.getLookAndFeelDefaults();
     List<String> list = Arrays.asList(
         "MenuItem", "CheckBoxMenuItem", "RadioButtonMenuItem");
     for (String prefix : list) {
-      String key1 = prefix + ".acceleratorForeground";
-      String key2 = prefix + ".acceleratorSelectionForeground";
-      String key3 = prefix + ".acceleratorFont";
+      String foregroundKey = prefix + ".acceleratorForeground";
+      String selectionKey = prefix + ".acceleratorSelectionForeground";
+      String fontKey = prefix + ".acceleratorFont";
       if (selected) {
-        color1 = AFC;
-        color2 = Color.WHITE;
-        font = UIManager.getFont(key3);
-        if (font != null) {
-          font = font.deriveFont(10f);
-        }
+        UIManager.put(foregroundKey, ACCELERATOR_COLOR);
+        UIManager.put(selectionKey, Color.WHITE);
+        Font font = def.getFont(fontKey);
+        UIManager.put(fontKey, font == null ? null : font.deriveFont(10f));
       } else {
-        UIDefaults def = UIManager.getLookAndFeelDefaults();
-        color1 = def.getColor(key1);
-        color2 = def.getColor(key2);
-        font = def.getFont(key3);
+        // Putting null removes the override and restores the LookAndFeel default
+        UIManager.put(foregroundKey, null);
+        UIManager.put(selectionKey, null);
+        UIManager.put(fontKey, null);
       }
-      UIManager.put(key1, color1);
-      UIManager.put(key2, color2);
-      UIManager.put(key3, font);
     }
     SwingUtilities.updateComponentTreeUI(popup);
   }
@@ -136,7 +127,7 @@ final class LookAndFeelUtils {
     JMenu menu = new JMenu("LookAndFeel");
     ButtonGroup buttonGroup = new ButtonGroup();
     for (UIManager.LookAndFeelInfo info : UIManager.getInstalledLookAndFeels()) {
-      AbstractButton b = makeButton(info);
+      AbstractButton b = createButton(info);
       initLookAndFeelAction(info, b);
       menu.add(b);
       buttonGroup.add(b);
@@ -144,7 +135,7 @@ final class LookAndFeelUtils {
     return menu;
   }
 
-  private static AbstractButton makeButton(UIManager.LookAndFeelInfo info) {
+  private static AbstractButton createButton(UIManager.LookAndFeelInfo info) {
     boolean selected = info.getClassName().equals(lookAndFeel);
     return new JRadioButtonMenuItem(info.getName(), selected);
   }
