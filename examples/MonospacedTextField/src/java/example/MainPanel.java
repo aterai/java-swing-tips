@@ -8,12 +8,10 @@ import java.awt.*;
 import java.awt.font.FontRenderContext;
 import java.awt.font.TextAttribute;
 import java.awt.geom.Rectangle2D;
-import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.logging.Logger;
 import javax.swing.*;
 
@@ -23,74 +21,65 @@ public final class MainPanel extends JPanel {
     AlignedLabel l0 = new AlignedLabel("Default:");
     AlignedLabel l1 = new AlignedLabel("MONOSPACED:");
     AlignedLabel l2 = new AlignedLabel("TRACKING-.011f:");
-    AlignedLabel l3 = new AlignedLabel("PreferredSize+1:");
+    AlignedLabel l3 = new AlignedLabel("PreferredSize+2:");
     AlignedLabel l4 = new AlignedLabel("Columns+1:");
     AlignedLabel.groupLabels(l0, l1, l2, l3, l4);
 
+    Box box = Box.createVerticalBox();
     String code = "BC89FE5A";
-    JFormattedTextField field0 = new JFormattedTextField(code);
-    field0.setHorizontalAlignment(SwingConstants.RIGHT);
-    field0.setColumns(8);
-    JFormattedTextField field1 = new JFormattedTextField(code);
-    field1.setHorizontalAlignment(SwingConstants.RIGHT);
+    JTextField field0 = createTextField(code, 8);
+    box.add(createTitledPanel(l0, field0));
+
+    JTextField field1 = createTextField(code, 8);
     Font mono = new Font(Font.MONOSPACED, Font.PLAIN, field1.getFont().getSize());
     field1.setFont(mono);
-    field1.setColumns(8);
-    JFormattedTextField field2 = makeFormattedTextField2(code, mono);
-    JFormattedTextField field3 = makeFormattedTextField3(code, mono);
-    JFormattedTextField field4 = makeFormattedTextField4(code, mono);
+    box.add(createTitledPanel(l1, field1));
 
-    Box box = Box.createVerticalBox();
-    box.add(makeTitledPanel(l0, field0));
-    box.add(makeTitledPanel(l1, field1));
-    box.add(makeTitledPanel(l2, field2));
-    box.add(makeTitledPanel(l3, field3));
-    box.add(makeTitledPanel(l4, field4));
+    JTextField field2 = createTextField(code, 8);
+    Map<TextAttribute, Float> attr = Collections.singletonMap(TextAttribute.TRACKING, -.011f);
+    field2.setFont(mono.deriveFont(attr));
+    box.add(createTitledPanel(l2, field2));
+
+    JTextField field3 = createWideTextField(code, 8);
+    field3.setFont(mono);
+    box.add(createTitledPanel(l3, field3));
+
+    JTextField field4 = createTextField(code, 8 + 1);
+    field4.setFont(mono);
+    box.add(createTitledPanel(l4, field4));
 
     JPanel p = new JPanel(new BorderLayout());
     p.add(box, BorderLayout.WEST);
     add(p, BorderLayout.NORTH);
-    add(new JScrollPane(makeInfoTextArea(code, field0, field1, field2)));
+    add(new JScrollPane(createInfoTextArea(code, field0, field1, field2)));
     setPreferredSize(new Dimension(320, 240));
   }
 
-  private static JFormattedTextField makeFormattedTextField2(String code, Font mono) {
-    JFormattedTextField field2 = new JFormattedTextField(code);
-    field2.setHorizontalAlignment(SwingConstants.RIGHT);
-    Map<TextAttribute, Object> attr = new ConcurrentHashMap<>();
-    attr.put(TextAttribute.TRACKING, -.011f);
-    field2.setFont(mono.deriveFont(attr));
-    field2.setColumns(8);
-    return field2;
+  private static JTextField createTextField(String code, int columns) {
+    JTextField field = new JFormattedTextField(code);
+    field.setHorizontalAlignment(SwingConstants.RIGHT);
+    field.setColumns(columns);
+    return field;
   }
 
-  private static JFormattedTextField makeFormattedTextField3(String code, Font mono) {
-    JFormattedTextField field3 = new JFormattedTextField(code) {
+  private static JTextField createWideTextField(String code, int columns) {
+    JTextField field = new JFormattedTextField(code) {
       @Override public Dimension getPreferredSize() {
         Dimension d = super.getPreferredSize();
-        // int caretMargin = UIManager.getInt("Caret.width");
-        d.width += 1; // 1: caret width
+        // Adding only the caret width (1px) still scrolls the text by 1px
+        d.width += 2;
         return d;
       }
     };
-    field3.setHorizontalAlignment(SwingConstants.RIGHT);
-    field3.setFont(mono);
-    field3.setColumns(8);
-    return field3;
+    field.setHorizontalAlignment(SwingConstants.RIGHT);
+    field.setColumns(columns);
+    return field;
   }
 
-  private static JFormattedTextField makeFormattedTextField4(String code, Font mono) {
-    JFormattedTextField field4 = new JFormattedTextField(code);
-    field4.setHorizontalAlignment(SwingConstants.RIGHT);
-    field4.setFont(mono);
-    field4.setColumns(9);
-    return field4;
-  }
-
-  private static JTextArea makeInfoTextArea(String code, JTextField... list) {
+  private static JTextArea createInfoTextArea(String code, JTextField... fields) {
     JTextArea log = new JTextArea();
     EventQueue.invokeLater(() -> {
-      for (JTextField field : list) {
+      for (JTextField field : fields) {
         Font font = field.getFont();
         FontRenderContext frc = field.getFontMetrics(font).getFontRenderContext();
         Rectangle2D r2 = font.getStringBounds(code, frc);
@@ -101,7 +90,7 @@ public final class MainPanel extends JPanel {
     return log;
   }
 
-  private static Container makeTitledPanel(Component title, Component c) {
+  private static Container createTitledPanel(Component title, Component c) {
     JPanel box = new JPanel();
     box.add(title);
     box.add(c);
@@ -132,8 +121,8 @@ public final class MainPanel extends JPanel {
 
 class AlignedLabel extends JLabel {
   private static final int INDENT = 10;
-  private final List<AlignedLabel> group = new ArrayList<>();
-  private int maxWidth;
+  // An ungrouped label is aligned only with itself.
+  private List<AlignedLabel> group = Collections.singletonList(this);
 
   protected AlignedLabel(String text) {
     super(text, RIGHT);
@@ -146,29 +135,20 @@ class AlignedLabel extends JLabel {
     return d;
   }
 
-  private void setMaxWidth(int max) {
-    this.maxWidth = max;
-  }
-
+  // The width is not cached so that changes of the text or font are reflected.
   private int getMaxWidth() {
-    if (maxWidth == 0 && Objects.nonNull(group)) {
-      int max = group.stream()
-          .map(AlignedLabel::getSuperPreferredWidth)
-          .reduce(0, Integer::max);
-      group.forEach(al -> al.setMaxWidth(max));
-    }
-    return maxWidth;
+    return group.stream()
+        .mapToInt(AlignedLabel::getSuperPreferredWidth)
+        .max()
+        .orElse(0);
   }
 
   private int getSuperPreferredWidth() {
     return super.getPreferredSize().width;
   }
 
-  public static void groupLabels(AlignedLabel... list) {
-    List<AlignedLabel> labels = Arrays.asList(list);
-    labels.forEach(al -> {
-      al.group.clear();
-      al.group.addAll(labels);
-    });
+  public static void groupLabels(AlignedLabel... labels) {
+    List<AlignedLabel> group = Arrays.asList(labels);
+    group.forEach(al -> al.group = group);
   }
 }
