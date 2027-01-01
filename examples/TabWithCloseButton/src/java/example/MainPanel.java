@@ -44,22 +44,20 @@ public final class MainPanel extends JPanel {
 class CloseableTabbedPane extends JTabbedPane {
   private static final Icon CLOSE_ICON = new CloseTabIcon();
 
-  @Override public void addTab(String title, Component content) {
+  @Override public void insertTab(String title, Icon icon, Component c, String tip, int index) {
+    super.insertTab(title, icon, c, tip, index);
     JPanel tab = new JPanel(new BorderLayout());
     tab.setOpaque(false);
-    JLabel label = new JLabel(title);
+    JLabel label = new JLabel(title, icon, LEADING);
     label.setBorder(BorderFactory.createEmptyBorder(0, 0, 0, 4));
     JButton button = new JButton(CLOSE_ICON);
-    // button.setBorderPainted(false);
-    // button.setFocusPainted(false);
-    // button.setContentAreaFilled(false);
     button.setBorder(BorderFactory.createEmptyBorder());
-    button.addActionListener(e -> removeTabAt(indexOfComponent(content)));
+    button.addActionListener(e -> removeTabAt(indexOfTabComponent(tab)));
     tab.add(label, BorderLayout.WEST);
     tab.add(button, BorderLayout.EAST);
     tab.setBorder(BorderFactory.createEmptyBorder(2, 1, 1, 1));
-    super.addTab(title, content);
-    setTabComponentAt(getTabCount() - 1, tab);
+    // The index may shift if the component has already been added
+    setTabComponentAt(indexOfComponent(c), tab);
   }
 }
 

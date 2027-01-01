@@ -11,28 +11,17 @@ import javax.swing.*;
 public final class MainPanel extends JPanel {
   private MainPanel() {
     super(new GridLayout(2, 1));
-    // // UIManager.put("TabbedPane.textIconGap", 4);
-    // JTabbedPane tabbedPane0 = new JTabbedPane() {
-    //   @Override public void updateUI() {
-    //     super.updateUI();
-    //     System.out.println(UIManager.getInt("TabbedPane.textIconGap"));
-    //     // UIDefaults d = new UIDefaults();
-    //     // d.put("TabbedPane.textIconGap", 4);
-    //     // putClientProperty("Nimbus.Overrides", d);
-    //     // putClientProperty("Nimbus.Overrides.InheritDefaults", true);
-    //   }
-    // };
-    JTabbedPane tabbedPane0 = new JTabbedPane();
-    add(makeTitledPanel("Default addTab(title, icon, c)", initTabbedPane(tabbedPane0)));
+    JTabbedPane tabs1 = new JTabbedPane();
+    add(createTitledPanel("Default addTab(title, icon, c)", initTabbedPane(tabs1)));
 
-    JTabbedPane tabbedPane1 = new JTabbedPane() {
-      @Override public void insertTab(String title, Icon icon, Component component, String tip, int index) {
-        super.insertTab(title, icon, component, tip, index);
-        JLabel label = new JLabel(title, icon, LEADING);
-        setTabComponentAt(getTabCount() - 1, label);
+    JTabbedPane tabs2 = new JTabbedPane() {
+      @Override public void insertTab(String title, Icon icon, Component c, String tip, int index) {
+        super.insertTab(title, icon, c, tip, index);
+        // The index may shift if the component has already been added
+        setTabComponentAt(indexOfComponent(c), new JLabel(title, icon, LEADING));
       }
     };
-    add(makeTitledPanel("TabComponent + JLabel + LEADING", initTabbedPane(tabbedPane1)));
+    add(createTitledPanel("TabComponent + JLabel + LEADING", initTabbedPane(tabs2)));
 
     JMenuBar mb = new JMenuBar();
     mb.add(LookAndFeelUtils.createLookAndFeelMenu());
@@ -44,12 +33,10 @@ public final class MainPanel extends JPanel {
     tabs.addTab("JTree", new ColorIcon(Color.RED), new JScrollPane(new JTree()));
     tabs.addTab("JTable", new ColorIcon(Color.GREEN), new JScrollPane(new JTable(8, 3)));
     tabs.addTab("JTextArea", new ColorIcon(Color.BLUE), new JScrollPane(new JTextArea()));
-    // tabs.addTab("JSplitPane", new ColorIcon(Color.ORANGE), new JSplitPane());
-    // tabs.addTab("JLabel", new ColorIcon(Color.CYAN), new JLabel("JLabel"));
     return tabs;
   }
 
-  private static Component makeTitledPanel(String title, Component c) {
+  private static Component createTitledPanel(String title, Component c) {
     JPanel p = new JPanel(new BorderLayout());
     p.setBorder(BorderFactory.createTitledBorder(title));
     p.add(c);
@@ -114,7 +101,7 @@ final class LookAndFeelUtils {
     JMenu menu = new JMenu("LookAndFeel");
     ButtonGroup buttonGroup = new ButtonGroup();
     for (UIManager.LookAndFeelInfo info : UIManager.getInstalledLookAndFeels()) {
-      AbstractButton b = makeButton(info);
+      AbstractButton b = createButton(info);
       initLookAndFeelAction(info, b);
       menu.add(b);
       buttonGroup.add(b);
@@ -122,7 +109,7 @@ final class LookAndFeelUtils {
     return menu;
   }
 
-  private static AbstractButton makeButton(UIManager.LookAndFeelInfo info) {
+  private static AbstractButton createButton(UIManager.LookAndFeelInfo info) {
     boolean selected = info.getClassName().equals(lookAndFeel);
     return new JRadioButtonMenuItem(info.getName(), selected);
   }

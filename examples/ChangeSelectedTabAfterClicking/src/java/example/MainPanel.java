@@ -27,18 +27,6 @@ public final class MainPanel extends JPanel {
     initTabbedPane(tabs2);
     add(new JLayer<>(tabs2, new TabClickLayerUI()));
 
-    // JTabbedPane tabs3 = new JTabbedPane() {
-    //   @Override public void updateUI() {
-    //     super.updateUI();
-    //     setUI(new WindowsTabbedPaneUI() {
-    //       @Override protected MouseListener createMouseListener() {
-    //         return new TabClickListener();
-    //       }
-    //     });
-    //   }
-    // };
-    // initTabbedPane(tabs3);
-    // add(tabs3);
     setPreferredSize(new Dimension(320, 240));
   }
 
@@ -113,36 +101,14 @@ public final class MainPanel extends JPanel {
   }
 }
 
-// class TabClickListener extends MouseAdapter {
-//   @Override public void mousePressed(MouseEvent e) {
-//     e.consume();
-//   }
-//
-//   @Override public void mouseClicked(MouseEvent e) {
-//     JTabbedPane tabs = (JTabbedPane) e.getComponent();
-//     updateSelectedTab(tabs, e.getPoint());
-//   }
-//
-//   private static void updateSelectedTab(JTabbedPane tabs, Point pt) {
-//     int index = tabs.indexAtLocation(pt.x, pt.y);
-//     if (index >= 0 && tabs.isEnabledAt(index)) {
-//       tabs.setSelectedIndex(index);
-//       if (tabs.isRequestFocusEnabled()) {
-//        // tabs.requestFocus(FocusEvent.Cause.MOUSE_EVENT);
-//        tabs.requestFocus();
-//       }
-//     }
-//   }
-// }
-
 class TabLabelTabbedPane extends JTabbedPane {
-  @Override public void addTab(String title, Component content) {
-    JButton button = new JButton(title);
+  @Override public void insertTab(String title, Icon icon, Component c, String tip, int index) {
+    super.insertTab(title, icon, c, tip, index);
+    JButton button = new JButton(title, icon);
     button.setContentAreaFilled(false);
     button.setFocusPainted(false);
     button.setOpaque(false);
     button.setInheritsPopupMenu(true);
-    // button.setComponentPopupMenu(getComponentPopupMenu());
     button.setBorder(BorderFactory.createEmptyBorder());
     button.addActionListener(e -> updateSelectedTab(button));
     button.addMouseMotionListener(new MouseAdapter() {
@@ -150,8 +116,8 @@ class TabLabelTabbedPane extends JTabbedPane {
         updateRolloverTab(e);
       }
     });
-    super.addTab(title, content);
-    setTabComponentAt(getTabCount() - 1, button);
+    // The index may shift if the component has already been added
+    setTabComponentAt(indexOfComponent(c), button);
   }
 
   private void updateSelectedTab(Component button) {

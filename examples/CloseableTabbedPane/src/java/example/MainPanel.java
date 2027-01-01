@@ -16,34 +16,24 @@ import javax.swing.plaf.LayerUI;
 public final class MainPanel extends JPanel {
   private MainPanel() {
     super(new BorderLayout());
-    JTabbedPane tabbedPane0 = new CloseableTabbedPane();
-    JTabbedPane tabbedPane1 = new JTabbedPane();
-    Stream.of(tabbedPane0, tabbedPane1).forEach(t -> {
+    JTabbedPane tabs1 = new CloseableTabbedPane();
+    JTabbedPane tabs2 = new JTabbedPane();
+    Stream.of(tabs1, tabs2).forEach(t -> {
       t.addTab("JLabel: 111111111111111111111", new JLabel("JLabel1"));
       t.addTab("JLabel: 22222", new JLabel("JLabel2"));
       t.addTab("333", new JLabel("JLabel3"));
       t.addTab("4", new JLabel("JLabel4"));
     });
 
-    // TEST:
-    // EventQueue.invokeLater(new Runnable() {
-    //   @Override public void run() {
-    //     JPanel gp = new CloseableTabbedPaneGlassPane(tabbedPane);
-    //     tabbedPane.getRootPane().setGlassPane(gp);
-    //     gp.setOpaque(false);
-    //     gp.setVisible(true);
-    //   }
-    // });
-
     JButton addTabButton = new JButton("add tab");
     addTabButton.addActionListener(e -> {
       String title = LocalTime.now(ZoneId.systemDefault()).toString();
-      Stream.of(tabbedPane0, tabbedPane1).forEach(t -> t.addTab(title, new JLabel(title)));
+      Stream.of(tabs1, tabs2).forEach(t -> t.addTab(title, new JLabel(title)));
     });
 
     JSplitPane sp = new JSplitPane(JSplitPane.VERTICAL_SPLIT);
-    sp.setTopComponent(tabbedPane0);
-    sp.setBottomComponent(new JLayer<>(tabbedPane1, new CloseableTabbedPaneLayerUI()));
+    sp.setTopComponent(tabs1);
+    sp.setBottomComponent(new JLayer<>(tabs2, new CloseableTabbedPaneLayerUI()));
 
     add(sp);
     add(addTabButton, BorderLayout.SOUTH);
@@ -104,27 +94,27 @@ class CloseTabIcon implements Icon {
 class CloseableTabbedPane extends JTabbedPane {
   private static final Icon CLOSE_ICON = new CloseTabIcon();
 
-  @Override public void addTab(String title, Component content) {
+  @Override public void insertTab(String title, Icon icon, Component c, String tip, int index) {
+    super.insertTab(title, icon, c, tip, index);
     JPanel tab = new JPanel(new BorderLayout());
     tab.setOpaque(false);
-    JLabel label = new JLabel(title);
+    JLabel label = new JLabel(title, icon, LEADING);
     label.setBorder(BorderFactory.createEmptyBorder(0, 0, 0, 4));
     JButton button = new JButton(CLOSE_ICON);
     button.setBorder(BorderFactory.createEmptyBorder());
     button.setContentAreaFilled(false);
-    button.addActionListener(e -> removeTabAt(indexOfComponent(content)));
+    button.addActionListener(e -> removeTabAt(indexOfTabComponent(tab)));
     tab.add(label, BorderLayout.WEST);
     tab.add(button, BorderLayout.EAST);
     tab.setBorder(BorderFactory.createEmptyBorder(2, 1, 1, 1));
-    super.addTab(title, content);
-    setTabComponentAt(getTabCount() - 1, tab);
+    // The index may shift if the component has already been added
+    setTabComponentAt(indexOfComponent(c), tab);
   }
 }
 
 class CloseableTabbedPaneLayerUI extends LayerUI<JTabbedPane> {
   public static final int GAP = 2;
   private final Container rubberStamp = new JPanel();
-  private final Point pt = new Point();
   private final JButton button = new JButton(new CloseTabIcon()) {
     @Override public void updateUI() {
       super.updateUI();
@@ -136,11 +126,10 @@ class CloseableTabbedPaneLayerUI extends LayerUI<JTabbedPane> {
     }
   };
   private final Dimension dim = button.getPreferredSize();
-  private final Rectangle repaintRect = new Rectangle(dim.width * 2, dim.height * 2);
+  private int rolloverIndex = -1;
 
   private Rectangle getTabButtonRect(JTabbedPane tabbedPane, int index) {
     Rectangle r = tabbedPane.getBoundsAt(index);
-    // Dimension dim = button.getPreferredSize();
     r.translate(r.width - dim.width - GAP, (r.height - dim.height) / 2);
     r.setSize(dim);
     return r;
@@ -157,7 +146,7 @@ class CloseableTabbedPaneLayerUI extends LayerUI<JTabbedPane> {
       JTabbedPane tabbedPane = (JTabbedPane) ((JLayer<?>) c).getView();
       for (int i = 0; i < tabbedPane.getTabCount(); i++) {
         Rectangle r = getTabButtonRect(tabbedPane, i);
-        button.getModel().setRollover(r.contains(pt));
+        button.getModel().setRollover(i == rolloverIndex);
         SwingUtilities.paintComponent(g, button, rubberStamp, r);
       }
     }
@@ -179,88 +168,30 @@ class CloseableTabbedPaneLayerUI extends LayerUI<JTabbedPane> {
   }
 
   @Override protected void processMouseEvent(MouseEvent e, JLayer<? extends JTabbedPane> l) {
-    if (e.getID() == MouseEvent.MOUSE_CLICKED) {
-      pt.setLocation(e.getPoint());
-      JTabbedPane tabbedPane = l.getView();
-      int index = tabbedPane.indexAtLocation(pt.x, pt.y);
-      if (index >= 0 && getTabButtonRect(tabbedPane, index).contains(pt)) {
-        tabbedPane.removeTabAt(index);
-      }
+    int index = getCloseButtonIndex(e, l.getView());
+    if (e.getID() == MouseEvent.MOUSE_CLICKED && index >= 0) {
+      l.getView().removeTabAt(index);
+      // Another tab may have moved under the mouse cursor
+      index = getCloseButtonIndex(e, l.getView());
     }
+    updateRollover(index, l);
   }
 
   @Override protected void processMouseMotionEvent(MouseEvent e, JLayer<? extends JTabbedPane> l) {
-    Point loc = e.getPoint();
-    pt.setLocation(loc);
-    if (l.getView().indexAtLocation(pt.x, pt.y) >= 0) {
-      // Dimension dim = button.getPreferredSize();
-      loc.translate(-dim.width, -dim.height);
-      repaintRect.setLocation(loc);
-      l.repaint(repaintRect);
+    updateRollover(getCloseButtonIndex(e, l.getView()), l);
+  }
+
+  private int getCloseButtonIndex(MouseEvent e, JTabbedPane tabbedPane) {
+    // The event source may be a child component of the JTabbedPane
+    Point pt = SwingUtilities.convertPoint(e.getComponent(), e.getPoint(), tabbedPane);
+    int index = tabbedPane.indexAtLocation(pt.x, pt.y);
+    return index >= 0 && getTabButtonRect(tabbedPane, index).contains(pt) ? index : -1;
+  }
+
+  private void updateRollover(int index, JLayer<? extends JTabbedPane> l) {
+    if (index != rolloverIndex) {
+      rolloverIndex = index;
+      l.repaint();
     }
   }
 }
-
-// class CloseableTabbedPaneGlassPane extends JPanel {
-//   private final Point pt = new Point();
-//   private final JButton button = new JButton("x") {
-//     @Override public Dimension getPreferredSize() {
-//       return new Dimension(16, 16);
-//     }
-//   };
-//   private final JTabbedPane tabbedPane;
-//   private final Rectangle buttonRect = new Rectangle(button.getPreferredSize());
-//
-//   protected CloseableTabbedPaneGlassPane(JTabbedPane tabbedPane) {
-//     super();
-//     this.tabbedPane = tabbedPane;
-//     MouseAdapter h = new Handler();
-//     tabbedPane.addMouseListener(h);
-//     tabbedPane.addMouseMotionListener(h);
-//     button.setBorder(BorderFactory.createEmptyBorder());
-//     button.setFocusPainted(false);
-//     button.setBorderPainted(false);
-//     button.setContentAreaFilled(false);
-//     button.setRolloverEnabled(false);
-//   }
-//
-//   @Override protected void paintComponent(Graphics g) {
-//     Point glassPt = SwingUtilities.convertPoint(tabbedPane, 0, 0, this);
-//     for (int i = 0; i < tabbedPane.getTabCount(); i++) {
-//       Rectangle tabRect = tabbedPane.getBoundsAt(i);
-//       int x = tabRect.x + tabRect.width - buttonRect.width - 2;
-//       int y = tabRect.y + (tabRect.height - buttonRect.height) / 2;
-//       buttonRect.setLocation(x, y);
-//       button.setForeground(buttonRect.contains(pt) ? Color.RED : Color.BLACK);
-//       buttonRect.translate(glassPt.x, glassPt.y);
-//       SwingUtilities.paintComponent(g, button, this, buttonRect);
-//     }
-//   }
-//
-//   class Handler extends MouseAdapter {
-//     @Override public void mouseClicked(MouseEvent e) {
-//       pt.setLocation(e.getPoint());
-//       int index = tabbedPane.indexAtLocation(pt.x, pt.y);
-//       if (index >= 0) {
-//         Rectangle tabRect = tabbedPane.getBoundsAt(index);
-//         int x = tabRect.x + tabRect.width - buttonRect.width - 2;
-//         int y = tabRect.y + (tabRect.height - buttonRect.height) / 2;
-//         buttonRect.setLocation(x, y);
-//         if (buttonRect.contains(pt)) {
-//           tabbedPane.removeTabAt(index);
-//         }
-//       }
-//       tabbedPane.repaint();
-//     }
-//
-//     @Override public void mouseMoved(MouseEvent e) {
-//       pt.setLocation(e.getPoint());
-//       int index = tabbedPane.indexAtLocation(pt.x, pt.y);
-//       if (index >= 0) {
-//         tabbedPane.repaint(tabbedPane.getBoundsAt(index));
-//       } else {
-//         tabbedPane.repaint();
-//       }
-//     }
-//   }
-// }

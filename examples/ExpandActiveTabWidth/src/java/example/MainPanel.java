@@ -59,20 +59,24 @@ class CompactTabbedPane extends JTabbedPane {
     super.updateUI();
     setTabPlacement(TOP);
     setTabLayoutPolicy(SCROLL_TAB_LAYOUT);
-    // addChangeListener(e -> updateTabWidth());
   }
 
   @Override public void doLayout() {
-    super.doLayout();
+    // Update the preferred sizes of the tab components before the tab bounds are calculated
     updateTabSelectionState();
+    super.doLayout();
+  }
+
+  @Override public void insertTab(String title, Icon icon, Component c, String tip, int index) {
+    super.insertTab(title, icon, c, tip, index);
+    // The index may shift if the component has already been added
+    setTabComponentAt(indexOfComponent(c), new CollapsibleTabLabel(title, icon));
   }
 
   protected void initializeTabs(List<String> iconPaths) {
     iconPaths.forEach(s -> {
       Icon icon = new ImageIcon(loadImage(s));
-      CollapsibleTabLabel label = new CollapsibleTabLabel(s, icon);
       addTab(s, icon, new JLabel(s), s);
-      setTabComponentAt(getTabCount() - 1, label);
     });
     updateTabSelectionState();
   }

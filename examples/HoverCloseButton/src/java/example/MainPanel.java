@@ -7,7 +7,6 @@ package example;
 import java.awt.*;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
-import java.awt.event.MouseMotionListener;
 import java.util.logging.Logger;
 import javax.swing.*;
 
@@ -46,47 +45,44 @@ public final class MainPanel extends JPanel {
 }
 
 class HoverCloseButtonTabbedPane extends JTabbedPane {
-  // private final Insets tabInsets = UIManager.getInsets("TabbedPane.tabInsets");
-  private transient MouseMotionListener hoverHandler;
+  private transient MouseAdapter hoverHandler;
 
   protected HoverCloseButtonTabbedPane() {
     super(TOP, SCROLL_TAB_LAYOUT);
   }
 
-  // protected HoverCloseButtonTabbedPane(int tabPlacement) {
-  //   super(tabPlacement, SCROLL_TAB_LAYOUT);
-  // }
-
-  // protected HoverCloseButtonTabbedPane(int tabPlacement, int tabLayoutPolicy) {
-  //   super(tabPlacement, SCROLL_TAB_LAYOUT);
-  // }
-
   @Override public void updateUI() {
+    removeMouseListener(hoverHandler);
     removeMouseMotionListener(hoverHandler);
     super.updateUI();
-    // setTabLayoutPolicy(JTabbedPane.SCROLL_TAB_LAYOUT);
     hoverHandler = new MouseAdapter() {
-      private int prev = -1;
       @Override public void mouseMoved(MouseEvent e) {
-        JTabbedPane src = (JTabbedPane) e.getComponent();
-        int focused = src.indexAtLocation(e.getX(), e.getY());
-        if (focused != prev) {
-          for (int i = 0; i < src.getTabCount(); i++) {
-            Component c = src.getTabComponentAt(i);
-            if (c instanceof TabPanel) {
-              ((TabPanel) c).setButtonVisible(i == focused);
-            }
-          }
-          prev = focused;
-        }
+        updateCloseButtons(e.getPoint());
+      }
+
+      @Override public void mouseExited(MouseEvent e) {
+        // Also fired when the cursor enters the close button, which is still inside the tab
+        updateCloseButtons(e.getPoint());
       }
     };
+    addMouseListener(hoverHandler);
     addMouseMotionListener(hoverHandler);
   }
 
-  @Override public void addTab(String title, Component content) {
-    super.addTab(title, content);
-    setTabComponentAt(getTabCount() - 1, new TabPanel(this, title, content));
+  @Override public void insertTab(String title, Icon icon, Component c, String tip, int index) {
+    super.insertTab(title, icon, c, tip, index);
+    // The index may shift if the component has already been added
+    setTabComponentAt(indexOfComponent(c), new TabPanel(this, title, icon));
+  }
+
+  private void updateCloseButtons(Point pt) {
+    int hovered = indexAtLocation(pt.x, pt.y);
+    for (int i = 0; i < getTabCount(); i++) {
+      Component c = getTabComponentAt(i);
+      if (c instanceof TabPanel) {
+        ((TabPanel) c).setButtonVisible(i == hovered);
+      }
+    }
   }
 }
 
@@ -104,20 +100,19 @@ class TabPanel extends JPanel {
     }
   };
 
-  protected TabPanel(JTabbedPane tabs, String title, Component content) {
+  protected TabPanel(JTabbedPane tabs, String title, Icon icon) {
     super(new BorderLayout());
-    JLabel label = new JLabel() {
+    JLabel label = new JLabel(title, icon, SwingConstants.LEADING) {
       @Override public Dimension getPreferredSize() {
         Dimension d = super.getPreferredSize();
         int buttonWidth = button.isVisible() ? button.getPreferredSize().width : 0;
         return new Dimension(TAB_WIDTH - buttonWidth, d.height);
       }
     };
-    label.setText(title);
     label.setBorder(BorderFactory.createEmptyBorder(0, 0, 0, 1));
 
     button.addActionListener(e -> {
-      int idx = tabs.indexOfComponent(content);
+      int idx = tabs.indexOfTabComponent(this);
       tabs.removeTabAt(idx);
       if (tabs.getTabCount() > idx) {
         Component c = tabs.getTabComponentAt(idx);
